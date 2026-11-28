@@ -8,7 +8,7 @@ import { requireAdmin } from '#lib/server/auth.js';
 import { importDir } from '#lib/server/paths.js';
 import { safeSegment } from '#lib/server/media/clean.js';
 import { isImage, isMedia, KIND_DIRS } from '#lib/media-formats.js';
-import { holdDir, kickImport, markReady, releaseHeldDirs } from '#lib/server/media/importer.js';
+import { holdDir, importUploads, markReady, releaseHeldDirs } from '#lib/server/media/importer.js';
 import type { RequestHandler } from './$types';
 
 /**
@@ -44,7 +44,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 	holdDir(path.dirname(target));
 	if (isMedia(name)) {
 		markReady(target);
-		kickImport();
+		importUploads();
 	}
 	return json({ ok: true });
 };

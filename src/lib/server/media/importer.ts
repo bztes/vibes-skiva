@@ -14,7 +14,8 @@ import { probe } from './probe';
 import { writeTags } from './tags';
 
 /**
- * Files in IMPORT_DIR are imported on request ("Import now", or after each uploaded file):
+ * Files in IMPORT_DIR are imported on request ("Import now"); uploaded files are imported
+ * right after they arrive, without touching the rest of the import folder:
  * tags are cleaned, written into the file, and the file is moved into the library.
  * Failed files go to IMPORT_DIR/_failed.
  */
@@ -24,6 +25,7 @@ const ready = new Set<string>();
 let running: Promise<void> | null = null;
 /** kinds requested while a pass was running, imported right after it */
 let again: Set<Kind> | null = null;
+const ALL_KINDS: ReadonlySet<Kind> = new Set(KINDS);
 
 export function markReady(file: string) {
 	ready.add(file);
@@ -47,7 +49,7 @@ export function holdDir(dir: string) {
 export function releaseHeldDirs() {
 	for (const dir of held.keys()) releasedDirs.add(dir);
 	held.clear();
-	kickImport();
+	importUploads();
 }
 
 function isHeld(dir: string) {
@@ -59,10 +61,19 @@ function isHeld(dir: string) {
 }
 
 /**
- * Runs an import pass now (or once more right after the current one).
- * Only files of the given kinds are imported, the others stay in the import folder.
+ * "Import now": imports the files of the given kinds in the import folder (now, or right
+ * after the current pass). Files of other kinds stay in the import folder.
  */
 export function kickImport(kinds: readonly Kind[] = KINDS) {
+	schedule(kinds);
+}
+
+/** After an upload: imports only the uploaded files, never the rest of the import folder. */
+export function importUploads() {
+	schedule([]);
+}
+
+function schedule(kinds: readonly Kind[]) {
 	if (running) {
 		again ??= new Set();
 		for (const k of kinds) again.add(k);
@@ -75,25 +86,34 @@ export function kickImport(kinds: readonly Kind[] = KINDS) {
 			if (again) {
 				const next = [...again];
 				again = null;
-				kickImport(next);
+				schedule(next);
 			}
 		});
 }
 
+/**
+ * Imports the finished uploads (any kind) and, for `kinds`, the files lying in the import folder.
+ */
 async function importPass(kinds: ReadonlySet<Kind>) {
-	if (!kinds.size) return;
 	const due: string[] = [];
-	for await (const file of walkMedia(importDir, [
-		path.join(importDir, FAILED_DIR),
-		path.join(importDir, DUPLICATES_DIR)
-	])) {
-		// type known from the folder: skip unwanted files without probing them
-		const dirKind = kindFromDir(toImportPath(file).split('/')[0]);
-		if (dirKind && !kinds.has(dirKind)) continue;
-		const info = await stat(file).catch(() => null);
-		if (!info) continue;
-		// changed in the last few seconds: probably still being copied, left for the next run
-		if (ready.has(file) || Date.now() - info.mtimeMs > 5000) due.push(file);
+	for (const file of ready) {
+		if (existsSync(file)) due.push(file);
+		else ready.delete(file);
+	}
+	if (kinds.size) {
+		for await (const file of walkMedia(importDir, [
+			path.join(importDir, FAILED_DIR),
+			path.join(importDir, DUPLICATES_DIR)
+		])) {
+			if (ready.has(file)) continue;
+			// type known from the folder: skip unwanted files without probing them
+			const dirKind = kindFromDir(toImportPath(file).split('/')[0]);
+			if (dirKind && !kinds.has(dirKind)) continue;
+			const info = await stat(file).catch(() => null);
+			if (!info) continue;
+			// changed in the last few seconds: probably still being copied, left for the next run
+			if (Date.now() - info.mtimeMs > 5000) due.push(file);
+		}
 	}
 	const dirs = new Set(releasedDirs);
 	releasedDirs.clear();
@@ -107,7 +127,8 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 			for (const file of due) {
 				jobs.importCurrent = toImportPath(file);
 				dirs.add(path.dirname(file));
-				if (await importFile(file, kinds)) ready.delete(file);
+				const upload = ready.has(file);
+				if (await importFile(file, upload ? ALL_KINDS : kinds)) ready.delete(file);
 				jobs.importQueue--;
 			}
 		} finally {
