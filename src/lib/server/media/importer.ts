@@ -14,7 +14,7 @@ import { probe } from './probe';
 import { writeTags } from './tags';
 
 /**
- * Files in IMPORT_DIR are imported on request ("Import now", or after an upload):
+ * Files in IMPORT_DIR are imported on request ("Import now", or after each uploaded file):
  * tags are cleaned, written into the file, and the file is moved into the library.
  * Failed files go to IMPORT_DIR/_failed.
  */
@@ -27,6 +27,35 @@ let again: Set<Kind> | null = null;
 
 export function markReady(file: string) {
 	ready.add(file);
+}
+
+/**
+ * Folders an upload batch is still writing into: not cleaned up yet, so covers stay
+ * for the tracks that come later (and in-flight `.part` files aren't removed).
+ * Value: last upload time; a hold expires if the batch never finishes.
+ */
+const held = new Map<string, number>();
+const HOLD_MS = 10 * 60_000;
+/** released folders, cleaned up after the next pass */
+const releasedDirs = new Set<string>();
+
+export function holdDir(dir: string) {
+	held.set(dir, Date.now());
+}
+
+/** Upload batch finished: folders may be cleaned up again. */
+export function releaseHeldDirs() {
+	for (const dir of held.keys()) releasedDirs.add(dir);
+	held.clear();
+	kickImport();
+}
+
+function isHeld(dir: string) {
+	for (const [d, at] of held) {
+		if (Date.now() - at > HOLD_MS) held.delete(d);
+		else if (d === dir || d.startsWith(dir + path.sep)) return true;
+	}
+	return false;
 }
 
 /**
@@ -66,26 +95,29 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 		// changed in the last few seconds: probably still being copied, left for the next run
 		if (ready.has(file) || Date.now() - info.mtimeMs > 5000) due.push(file);
 	}
-	if (!due.length) return;
+	const dirs = new Set(releasedDirs);
+	releasedDirs.clear();
 
-	// albums in order, tracks in order
-	due.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-	jobs.importing = true;
-	jobs.importQueue = due.length;
-	const dirs = new Set<string>();
-	try {
-		for (const file of due) {
-			jobs.importCurrent = toImportPath(file);
-			dirs.add(path.dirname(file));
-			if (await importFile(file, kinds)) ready.delete(file);
-			jobs.importQueue--;
+	if (due.length) {
+		// albums in order, tracks in order
+		due.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+		jobs.importing = true;
+		jobs.importQueue = due.length;
+		try {
+			for (const file of due) {
+				jobs.importCurrent = toImportPath(file);
+				dirs.add(path.dirname(file));
+				if (await importFile(file, kinds)) ready.delete(file);
+				jobs.importQueue--;
+			}
+		} finally {
+			jobs.importing = false;
+			jobs.importCurrent = null;
+			jobs.importQueue = 0;
 		}
-	} finally {
-		jobs.importing = false;
-		jobs.importCurrent = null;
-		jobs.importQueue = 0;
 	}
 	for (const dir of dirs) await cleanupDir(dir);
+	if (!due.length) return;
 	await trimLog();
 	void queueMissingCovers();
 }
@@ -256,6 +288,7 @@ async function cleanupDir(dir: string) {
 	]);
 	let current = dir;
 	while (current.startsWith(importDir + path.sep) && !stop.has(current)) {
+		if (isHeld(current)) return;
 		const entries = await readdir(current).catch(() => null);
 		if (!entries) return;
 		if (entries.some((f) => isMedia(f) || !isLeftover(f))) return;

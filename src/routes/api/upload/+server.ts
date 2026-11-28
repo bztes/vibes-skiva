@@ -8,13 +8,14 @@ import { requireAdmin } from '#lib/server/auth.js';
 import { importDir } from '#lib/server/paths.js';
 import { safeSegment } from '#lib/server/media/clean.js';
 import { isImage, isMedia, KIND_DIRS } from '#lib/media-formats.js';
-import { kickImport, markReady } from '#lib/server/media/importer.js';
+import { holdDir, kickImport, markReady, releaseHeldDirs } from '#lib/server/media/importer.js';
 import type { RequestHandler } from './$types';
 
 /**
  * One file per request (streamed to disk, no size limit besides BODY_SIZE_LIMIT).
  * Headers: x-kind (music|audiobook|video|auto), x-path (file name or relative path of folder uploads).
- * The file goes into the import folder and is imported from there.
+ * The file goes into the import folder and media files are imported right away; the folder
+ * is kept (covers for later tracks) until the batch ends with POST.
  */
 export const PUT: RequestHandler = async ({ request }) => {
 	requireAdmin();
@@ -32,6 +33,7 @@ export const PUT: RequestHandler = async ({ request }) => {
 	const target = path.join(importDir, kindDir, ...segments);
 	const temp = path.join(path.dirname(target), `.${name}.${crypto.randomUUID().slice(0, 8)}.part`);
 	await mkdir(path.dirname(target), { recursive: true });
+	holdDir(path.dirname(target));
 	try {
 		await pipeline(Readable.fromWeb(request.body as never), createWriteStream(temp));
 		await rename(temp, target);
@@ -39,13 +41,17 @@ export const PUT: RequestHandler = async ({ request }) => {
 		await unlink(temp).catch(() => undefined);
 		throw e;
 	}
-	if (isMedia(name)) markReady(target);
+	holdDir(path.dirname(target));
+	if (isMedia(name)) {
+		markReady(target);
+		kickImport();
+	}
 	return json({ ok: true });
 };
 
-/** Called after the last file of an upload batch: imports right away. */
+/** Called after the last file of an upload batch: its folders can be cleaned up now. */
 export const POST: RequestHandler = async () => {
 	requireAdmin();
-	kickImport();
+	releaseHeldDirs();
 	return json({ ok: true });
 };

@@ -2,6 +2,7 @@
 	import {
 		CircleAlert,
 		CircleCheck,
+		Clock,
 		FileAudio,
 		FolderUp,
 		LoaderCircle,
@@ -35,6 +36,17 @@
 	const failed = $derived(entries.filter((e) => e.status === 'failed').length);
 	const totalBytes = $derived(entries.reduce((s, e) => s + e.file.size, 0));
 	const sentBytes = $derived(entries.reduce((s, e) => s + e.file.size * e.progress, 0));
+	const order = { uploading: 0, failed: 1, queued: 2, done: 3 } as const;
+	/** Active and failed uploads on top, then the queue, then finished ones (newest first). */
+	const sorted = $derived(
+		entries
+			.map((e, i) => ({ e, i }))
+			.sort(
+				(a, b) =>
+					order[a.e.status] - order[b.e.status] || (a.e.status === 'done' ? b.i - a.i : a.i - b.i)
+			)
+			.map(({ e }) => e)
+	);
 
 	function add(files: { file: File; path: string }[]) {
 		const usable = files.filter((f) => isMedia(f.file.name) || isImage(f.file.name));
@@ -64,6 +76,8 @@
 				if (xhr.status < 300) {
 					entry.status = 'done';
 					entry.progress = 1;
+					// the server imports it right away: refresh to show the import progress
+					if (isMedia(entry.file.name)) ondone();
 				} else {
 					entry.status = 'failed';
 					try {
@@ -90,7 +104,7 @@
 		while ((next = entries.find((e) => e.status === 'queued'))) await upload(next);
 		running = false;
 		await fetch('/api/upload', { method: 'POST' });
-		toast.success('Upload finished', 'The files are being imported now.');
+		toast.success('Upload finished', 'The last files are being imported now.');
 		ondone();
 	}
 
@@ -123,7 +137,7 @@
 		[...(list ?? [])].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
 </script>
 
-<div class="grid gap-4">
+<div class="grid grid-cols-1 gap-4">
 	<div class="flex flex-wrap items-center justify-between gap-3">
 		<Tabs
 			value={kind}
@@ -188,44 +202,78 @@
 	/>
 
 	{#if entries.length}
-		<div class="rounded-xl bg-raised/50 p-4">
-			<div class="flex items-center justify-between text-sm">
-				<span class="font-medium">
-					{#if running}Uploading {done + 1} of {entries.length}{:else}{done} uploaded{#if failed}, {failed}
-							failed{/if}{/if}
-				</span>
-				<span class="text-muted tabular-nums">
-					{formatBytes(sentBytes)} / {formatBytes(totalBytes)}
-				</span>
+		<div class="grid grid-cols-1 overflow-hidden rounded-xl border border-line bg-raised/40">
+			<div class="grid grid-cols-1 gap-2 px-4 pt-4 pb-3">
+				<div class="flex items-center gap-3 text-sm">
+					{#if running}
+						<LoaderCircle class="size-4 shrink-0 animate-spin text-primary" />
+					{:else if failed}
+						<CircleAlert class="size-4 shrink-0 text-danger" />
+					{:else}
+						<CircleCheck class="size-4 shrink-0 text-primary" />
+					{/if}
+					<span class="min-w-0 flex-1 truncate font-medium">
+						{#if running}Uploading {Math.min(done + failed + 1, entries.length)} of {entries.length}{:else}{done}
+							of {entries.length} uploaded{/if}
+						{#if failed}<span class="text-danger"> · {failed} failed</span>{/if}
+					</span>
+					<span class="shrink-0 text-xs text-muted tabular-nums">
+						{formatBytes(sentBytes)} / {formatBytes(totalBytes)}
+					</span>
+					{#if !running}
+						<Button size="xs" variant="ghost" class="shrink-0" onclick={() => (entries = [])}>
+							Clear
+						</Button>
+					{/if}
+				</div>
+				<div class="h-1.5 overflow-hidden rounded-full bg-line">
+					<div
+						class={['h-full transition-[width]', failed && !running ? 'bg-danger' : 'bg-primary']}
+						style:width="{totalBytes ? (sentBytes / totalBytes) * 100 : 0}%"
+					></div>
+				</div>
 			</div>
-			<div class="mt-2 h-1.5 overflow-hidden rounded-full bg-line">
-				<div
-					class="h-full bg-primary transition-[width]"
-					style:width="{totalBytes ? (sentBytes / totalBytes) * 100 : 0}%"
-				></div>
-			</div>
-			<div class="mt-3 grid max-h-56 gap-1 overflow-y-auto text-sm">
-				{#each entries.toReversed() as e (e.path + e.file.size)}
-					<div class="flex items-center gap-2">
+			<div class="grid max-h-72 grid-cols-1 overflow-y-auto border-t border-line px-2 py-2">
+				{#each sorted as e (e.path + e.file.size)}
+					{@const slash = e.path.lastIndexOf('/')}
+					<div class="flex items-start gap-3 rounded-lg px-3 py-2 text-sm hover:bg-raised">
 						{#if e.status === 'done'}
-							<CircleCheck class="size-4 shrink-0 text-primary" />
+							<CircleCheck class="mt-0.5 size-4 shrink-0 text-primary" />
 						{:else if e.status === 'failed'}
-							<CircleAlert class="size-4 shrink-0 text-danger" />
+							<CircleAlert class="mt-0.5 size-4 shrink-0 text-danger" />
 						{:else if e.status === 'uploading'}
-							<LoaderCircle class="size-4 shrink-0 animate-spin text-muted" />
+							<LoaderCircle class="mt-0.5 size-4 shrink-0 animate-spin text-primary" />
 						{:else}
-							<span class="size-4 shrink-0"></span>
+							<Clock class="mt-0.5 size-4 shrink-0 text-muted/60" />
 						{/if}
-						<span class="min-w-0 flex-1 truncate">{e.path}</span>
-						<span class="shrink-0 text-xs text-muted">{e.error ?? formatBytes(e.file.size)}</span>
+						<div class="min-w-0 flex-1">
+							<p
+								class={['truncate font-medium', e.status === 'queued' && 'text-muted']}
+								title={e.path}
+							>
+								{e.path.slice(slash + 1)}
+							</p>
+							{#if e.status === 'failed'}
+								<p class="truncate text-xs text-danger" title={e.error}>{e.error}</p>
+							{:else if slash > 0}
+								<p class="truncate text-xs text-muted" title={e.path}>{e.path.slice(0, slash)}</p>
+							{/if}
+							{#if e.status === 'uploading'}
+								<div class="mt-1.5 h-1 overflow-hidden rounded-full bg-line">
+									<div
+										class="h-full bg-primary transition-[width]"
+										style:width="{e.progress * 100}%"
+									></div>
+								</div>
+							{/if}
+						</div>
+						<span class="shrink-0 text-xs text-muted tabular-nums">
+							{#if e.status === 'uploading'}{Math.round(e.progress * 100)}% ·
+							{/if}{formatBytes(e.file.size)}
+						</span>
 					</div>
 				{/each}
 			</div>
-			{#if !running}
-				<Button size="xs" variant="ghost" class="mt-2" onclick={() => (entries = [])}>
-					Clear list
-				</Button>
-			{/if}
 		</div>
 	{/if}
 </div>
