@@ -55,14 +55,14 @@ Server: the URL of the web UI. Username: your login. Password: the **app passwor
 
 Settings go into `.env` next to `compose.yaml`:
 
-| Variable       | Description                                             |
-| -------------- | ------------------------------------------------------- |
-| `ORIGIN`       | Only for plain http: the URL the app is opened with.    |
-| `DATA_DIR`     | Host path of the database and covers. Default `./data`. |
-| `LIBRARY_DIR`  | Host path of the media library. Default `./library`.    |
-| `IMPORT_DIR`   | Host path of the import folder. Default `./import`.     |
-| `PORT`         | Host port of the web UI. Default `3000`.                |
-| `PUID`, `PGID` | User and group that own the files. Default `1000`.      |
+| Variable       | Description                                                                                                         |
+| -------------- | ------------------------------------------------------------------------------------------------------------------- |
+| `ORIGIN`       | Only for plain http: the URL the app is opened with.                                                                |
+| `DATA_DIR`     | Host path of the database and covers. Default `./data`.                                                             |
+| `LIBRARY_DIR`  | Host path of the media library. Default `./library`.                                                                |
+| `IMPORT_DIR`   | Host path of the import folder. Default `./import`.                                                                 |
+| `PORT`         | Host port of the web UI. Default `3000`.                                                                            |
+| `PUID`, `PGID` | User and group that own the files. Default `1000`. With rootless Docker use `0` (container root is your host user). |
 
 The image contains ffmpeg for video thumbnails and for converting formats browsers can't play (wma, ape, mkv, avi, ...) on the fly.
 
