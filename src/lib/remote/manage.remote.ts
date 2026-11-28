@@ -17,7 +17,12 @@ import {
 	updateItem as runUpdateItem
 } from '#lib/server/media/edit.js';
 import { hasFfmpeg } from '#lib/server/media/ffmpeg.js';
-import { kickImport } from '#lib/server/media/importer.js';
+import {
+	cancelImport,
+	clearImportList,
+	kickImport,
+	removeFromImport
+} from '#lib/server/media/importer.js';
 import { jobs, queueMissingCovers, scanLibrary } from '#lib/server/media/library.js';
 import { importDir, libraryDir } from '#lib/server/paths.js';
 
@@ -53,6 +58,23 @@ export const startScan = command(v.optional(v.boolean()), async (full) => {
 export const runImport = command(v.optional(v.array(v.picklist(KINDS))), async (kinds) => {
 	requireAdmin();
 	kickImport(kinds);
+});
+
+/** Stops "Import now" after the current file. */
+export const stopImport = command(async () => {
+	requireAdmin();
+	cancelImport();
+});
+
+/** Removes a file from the import list; a queued one is skipped (stays in the import folder). */
+export const skipImportFile = command(v.string(), async (rel) => {
+	requireAdmin();
+	removeFromImport(rel);
+});
+
+export const clearImportFiles = command(async () => {
+	requireAdmin();
+	clearImportList();
 });
 
 export const fetchMissingCovers = command(async () => {

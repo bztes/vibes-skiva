@@ -58,6 +58,7 @@
 		"@libsql/client": "^0.18.0",
 		"@lucide/svelte": "^1.81.0",
 		"drizzle-orm": "^0.45.4",
+		"hash-wasm": "^4.13.0",
 		"music-metadata": "^13.0.1",
 		"sharp": "^0.35.5",
 		"tailwind-merge": "^3.7.1",

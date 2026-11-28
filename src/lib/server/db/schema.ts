@@ -140,6 +140,21 @@ export const item = sqliteTable(
 	]
 );
 
+/**
+ * SHA-256 of every content an item's file had (as imported, after tags were written, after
+ * edits), so any of these versions is recognized as a duplicate.
+ */
+export const itemHash = sqliteTable(
+	'item_hash',
+	{
+		itemId: text('item_id')
+			.notNull()
+			.references(() => item.id, { onDelete: 'cascade' }),
+		hash: text('hash').notNull()
+	},
+	(t) => [primaryKey({ columns: [t.itemId, t.hash] }), index('item_hash_hash').on(t.hash)]
+);
+
 export const playlist = sqliteTable('playlist', {
 	id: id(),
 	userId: text('user_id')

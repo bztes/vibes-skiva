@@ -8,6 +8,7 @@ import { requireAdmin } from '#lib/server/auth.js';
 import { importDir } from '#lib/server/paths.js';
 import { safeSegment } from '#lib/server/media/clean.js';
 import { isImage, isMedia, KIND_DIRS } from '#lib/media-formats.js';
+import { findByHash } from '#lib/server/media/hash.js';
 import { holdDir, importUploads, markReady, releaseHeldDirs } from '#lib/server/media/importer.js';
 import type { RequestHandler } from './$types';
 
@@ -47,6 +48,14 @@ export const PUT: RequestHandler = async ({ request }) => {
 		importUploads();
 	}
 	return json({ ok: true });
+};
+
+/** Asked before uploading: `?hash=<sha256>` → `{ path }` of the library file with that content, or `{}`. */
+export const GET: RequestHandler = async ({ url }) => {
+	requireAdmin();
+	const hash = url.searchParams.get('hash') ?? '';
+	if (!/^[0-9a-f]{64}$/.test(hash)) error(400, 'Invalid hash');
+	return json({ path: await findByHash(hash) });
 };
 
 /** Called after the last file of an upload batch: its folders can be cleaned up now. */

@@ -15,6 +15,20 @@
       "when": 1795855487313,
       "tag": "0001_playlist_public",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795896261786,
+      "tag": "0002_item_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795896929845,
+      "tag": "0003_item_hash_set",
+      "breakpoints": true
     }
   ]
 }

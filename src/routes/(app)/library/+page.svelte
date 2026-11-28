@@ -20,9 +20,16 @@
 		getImportLog,
 		getIssues,
 		getLibraryStatus,
+		clearImportFiles,
 		runImport,
-		startScan
+		skipImportFile,
+		startScan,
+		stopImport
 	} from '#lib/remote/manage.remote.js';
+	import FileProgressList, {
+		isOpen,
+		type FileRow
+	} from '#lib/components/app/FileProgressList.svelte';
 	import Uploader from '#lib/components/app/Uploader.svelte';
 	import MediaCard from '#lib/components/app/MediaCard.svelte';
 	import Shelf from '#lib/components/app/Shelf.svelte';
@@ -38,7 +45,13 @@
 	const log = getImportLog();
 	const issues = getIssues();
 	const s = $derived(await status);
-	const busy = $derived(!!(s.jobs.scanning || s.jobs.importing || s.jobs.coverQueue));
+	const busy = $derived(
+		!!(s.jobs.scanning || s.jobs.importing || s.jobs.coverQueue || s.jobs.hashQueue)
+	);
+
+	// files of the current / last "Import now"
+	const importRows = $derived(s.jobs.importFiles.map((r): FileRow => ({ key: r.path, ...r })));
+	const importListed = $derived(importRows.some((r) => isOpen(r.status)));
 
 	let logFilter = $state<'all' | 'failed'>('all');
 	const entries = $derived(
@@ -60,10 +73,11 @@
 		return () => clearInterval(id);
 	});
 
-	async function act(fn: () => Promise<unknown>, message: string) {
+	/** runs a command; toasts the message (if any) or the error */
+	async function act(fn: () => Promise<unknown>, message?: string) {
 		try {
 			await fn();
-			toast.success(message);
+			if (message) toast.success(message);
 			void status.refresh();
 		} catch (e) {
 			toast.error('Failed', e);
@@ -140,15 +154,21 @@
 						.scanned} files
 				</p>
 			{/if}
-			{#if s.jobs.importing}
+			{#if s.jobs.importing && !importListed}
 				<p class="flex items-center gap-2">
 					<LoaderCircle class="size-4 shrink-0 animate-spin text-primary" />
 					<span class="min-w-0 truncate" title={s.jobs.importCurrent}>
 						Importing {s.jobs.importCurrent}
 					</span>
-					{#if s.jobs.importQueue > 1}<span class="shrink-0 text-muted">
-							({s.jobs.importQueue - 1} more)
+					{#if s.jobs.importQueue}<span class="shrink-0 text-muted">
+							({s.jobs.importQueue} more)
 						</span>{/if}
+				</p>
+			{/if}
+			{#if s.jobs.hashQueue}
+				<p class="flex items-center gap-2">
+					<LoaderCircle class="size-4 animate-spin text-primary" /> Hashing files for duplicate detection:
+					{s.jobs.hashQueue} left
 				</p>
 			{/if}
 			{#if s.jobs.coverQueue}
@@ -226,6 +246,16 @@
 					<CopyIcon />
 				</Button>
 			</div>
+			{#if importRows.length}
+				<FileProgressList
+					rows={importRows}
+					verb="Importing"
+					doneVerb="imported"
+					oncancel={() => act(() => stopImport(), 'Import stops after the current file')}
+					onclear={() => act(() => clearImportFiles())}
+					onremove={(path) => act(() => skipImportFile(path))}
+				/>
+			{/if}
 		</div>
 	</Card>
 

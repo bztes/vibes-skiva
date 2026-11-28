@@ -2,7 +2,7 @@ import { readdir, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { db } from '../db';
-import { album, artist, item, type Item, type Kind } from '../db/schema';
+import { album, artist, item, itemHash, type Item, type Kind } from '../db/schema';
 import { fromLibraryPath, libraryDir, toLibraryPath } from '../paths';
 import { getSettings } from '../settings';
 import {
@@ -15,8 +15,19 @@ import {
 } from './clean';
 import { fetchOnlineCover, findFolderCover, saveCover } from './covers';
 import { videoFrame } from './ffmpeg';
+import { addHash, hashFile } from './hash';
 import { ext, guessKind, isMedia, KIND_DIRS, kindFromDir, mimeOf } from '../../media-formats';
 import { probe, type Probe } from './probe';
+
+/** A file of the current (or last) "Import now", listed on the library page. */
+export interface ImportRow {
+	/** relative to IMPORT_DIR */
+	path: string;
+	size: number;
+	/** like the list rows of the page */
+	status: 'queued' | 'active' | 'done' | 'duplicate' | 'failed';
+	message?: string;
+}
 
 /** Shared state of the background jobs, shown on the library page. */
 export const jobs = {
@@ -27,7 +38,9 @@ export const jobs = {
 	importing: false,
 	importCurrent: null as string | null,
 	importQueue: 0,
-	coverQueue: 0
+	importFiles: [] as ImportRow[],
+	coverQueue: 0,
+	hashQueue: 0
 };
 
 const keyOf = (s: string) => s.toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim();
@@ -108,6 +121,10 @@ interface IndexOptions {
 	/** use these tags instead of the ones in the file (import already cleaned them) */
 	tags?: CleanedTags;
 	probe?: Probe;
+	/** hash of the file's current content, if the caller has it */
+	hash?: string;
+	/** hash of the file as it was imported, before tags were written into it */
+	importHash?: string;
 }
 
 /** Adds or updates one library file in the db. */
@@ -197,6 +214,13 @@ export async function indexFile(abs: string, opts: IndexOptions = {}): Promise<I
 	const [row] = existing
 		? await db.update(item).set(values).where(eq(item.id, existing.id)).returning()
 		: await db.insert(item).values(values).returning();
+	const unchanged = existing && existing.size === values.size && existing.mtime === values.mtime;
+	const hashed =
+		unchanged &&
+		(await db.select({ id: itemHash.itemId }).from(itemHash).where(eq(itemHash.itemId, row.id)))
+			.length > 0;
+	if (!hashed) await addHash(row.id, opts.hash ?? (await hashFile(abs)));
+	if (opts.importHash) await addHash(row.id, opts.importHash);
 
 	if (albumRow && !albumRow.cover) {
 		if (cover) {
@@ -289,6 +313,7 @@ export async function scanLibrary(opts: { full?: boolean } = {}) {
 		await removeOrphans();
 		jobs.lastScan = new Date();
 		void queueMissingCovers();
+		void queueMissingHashes();
 	} finally {
 		jobs.scanning = false;
 	}
@@ -325,6 +350,34 @@ export async function queueMissingCovers(opts: { retry?: boolean } = {}) {
 	} finally {
 		coverRunning = false;
 		jobs.coverQueue = 0;
+	}
+}
+
+let hashRunning = false;
+
+/** Hashes library files without a hash (indexed before hashes existed), for duplicate detection. */
+export async function queueMissingHashes() {
+	if (hashRunning) return;
+	hashRunning = true;
+	try {
+		const missing = await db
+			.select({ id: item.id, path: item.path })
+			.from(item)
+			.leftJoin(itemHash, eq(itemHash.itemId, item.id))
+			.where(isNull(itemHash.hash));
+		jobs.hashQueue = missing.length;
+		for (const it of missing) {
+			try {
+				// fails (foreign key) if the item was removed meanwhile
+				await addHash(it.id, await hashFile(itemFile(it)));
+			} catch (e) {
+				console.error(`[stream] hashing ${it.path} failed:`, (e as Error).message);
+			}
+			jobs.hashQueue--;
+		}
+	} finally {
+		hashRunning = false;
+		jobs.hashQueue = 0;
 	}
 }
 

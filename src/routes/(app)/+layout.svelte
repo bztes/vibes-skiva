@@ -6,6 +6,7 @@
 		Heart,
 		House,
 		LibraryBig,
+		LoaderCircle,
 		LogOut,
 		Plus,
 		Search,
@@ -24,6 +25,7 @@
 	import PlaylistPicker from '#lib/components/app/PlaylistPicker.svelte';
 	import ThemeToggle from '#lib/components/app/ThemeToggle.svelte';
 	import { setLiked } from '#lib/components/app/likes.svelte.js';
+	import { uploads } from '#lib/components/app/uploads.svelte.js';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Button from '#lib/components/ui/Button.svelte';
 	import Loading from '#lib/components/ui/Loading.svelte';
@@ -160,6 +162,22 @@
 					{/each}
 				</div>
 
+				{#if uploads.running}
+					<a
+						href="/library"
+						class="flex items-center gap-2.5 border-t border-line px-5 py-2.5 text-sm hover:bg-raised"
+						title="Upload in progress"
+					>
+						<LoaderCircle class="size-4 shrink-0 animate-spin text-primary" />
+						<span class="min-w-0 flex-1 truncate">
+							Uploading {Math.min(uploads.finished + 1, uploads.entries.length)} of {uploads.entries
+								.length}
+						</span>
+						<span class="text-xs text-muted tabular-nums">
+							{Math.round(uploads.progress * 100)}%
+						</span>
+					</a>
+				{/if}
 				<div class="flex items-center gap-1 border-t border-line p-3">
 					<a
 						href="/account"

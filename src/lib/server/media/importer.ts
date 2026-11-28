@@ -4,12 +4,27 @@ import path from 'node:path';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { db } from '../db';
 import { album, importLog, KINDS, type Kind } from '../db/schema';
-import { DUPLICATES_DIR, FAILED_DIR, importDir, libraryDir, toImportPath } from '../paths';
+import {
+	DUPLICATES_DIR,
+	FAILED_DIR,
+	importDir,
+	libraryDir,
+	toImportPath,
+	toLibraryPath
+} from '../paths';
 import { getSettings } from '../settings';
 import { cleanTags, safeSegment, type CleanedTags, UNKNOWN_ALBUM } from './clean';
 import { findFolderCover, getCoverData, saveCover } from './covers';
+import { findByHash, hashFile } from './hash';
 import { ext, guessKind, isImage, isMedia, KIND_DIRS, kindFromDir } from '../../media-formats';
-import { albumKey, indexFile, jobs, queueMissingCovers, walkMedia } from './library';
+import {
+	albumKey,
+	indexFile,
+	type ImportRow,
+	jobs,
+	queueMissingCovers,
+	walkMedia
+} from './library';
 import { probe } from './probe';
 import { writeTags } from './tags';
 
@@ -68,6 +83,22 @@ export function kickImport(kinds: readonly Kind[] = KINDS) {
 	schedule(kinds);
 }
 
+/** Stops "Import now" after the current file; the rest stays in the import folder. Uploads go on. */
+export function cancelImport() {
+	again?.clear();
+	jobs.importFiles = jobs.importFiles.filter((r) => r.status !== 'queued');
+}
+
+/** Removes a file (path relative to IMPORT_DIR) from the list; a queued one is not imported. */
+export function removeFromImport(rel: string) {
+	jobs.importFiles = jobs.importFiles.filter((r) => r.path !== rel || r.status === 'active');
+}
+
+/** Clears the finished files from the list. */
+export function clearImportList() {
+	jobs.importFiles = jobs.importFiles.filter((r) => r.status === 'queued' || r.status === 'active');
+}
+
 /** After an upload: imports only the uploaded files, never the rest of the import folder. */
 export function importUploads() {
 	schedule([]);
@@ -96,6 +127,8 @@ function schedule(kinds: readonly Kind[]) {
  */
 async function importPass(kinds: ReadonlySet<Kind>) {
 	const due: string[] = [];
+	/** folder files, listed on the library page (uploads are listed by the uploader) */
+	const rows = new Map<string, ImportRow>();
 	for (const file of ready) {
 		if (existsSync(file)) due.push(file);
 		else ready.delete(file);
@@ -112,7 +145,10 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 			const info = await stat(file).catch(() => null);
 			if (!info) continue;
 			// changed in the last few seconds: probably still being copied, left for the next run
-			if (Date.now() - info.mtimeMs > 5000) due.push(file);
+			if (Date.now() - info.mtimeMs > 5000) {
+				due.push(file);
+				rows.set(file, { path: toImportPath(file), size: info.size, status: 'queued' });
+			}
 		}
 	}
 	const dirs = new Set(releasedDirs);
@@ -121,15 +157,29 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 	if (due.length) {
 		// albums in order, tracks in order
 		due.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+		// a new "Import now" starts a new list; cancel and remove take files out of it
+		if (rows.size) jobs.importFiles = due.flatMap((f) => rows.get(f) ?? []);
 		jobs.importing = true;
 		jobs.importQueue = due.length;
 		try {
 			for (const file of due) {
+				jobs.importQueue--;
+				const row = rows.get(file);
+				if (row && !jobs.importFiles.includes(row)) continue;
 				jobs.importCurrent = toImportPath(file);
+				if (row) row.status = 'active';
 				dirs.add(path.dirname(file));
 				const upload = ready.has(file);
-				if (await importFile(file, upload ? ALL_KINDS : kinds)) ready.delete(file);
-				jobs.importQueue--;
+				const result = await importFile(file, upload ? ALL_KINDS : kinds);
+				if (result) ready.delete(file);
+				if (!row) continue;
+				if (result)
+					Object.assign(row, {
+						status: result.status === 'imported' ? 'done' : result.status,
+						message: result.message
+					});
+				// not of a selected type: stays in the import folder
+				else jobs.importFiles = jobs.importFiles.filter((r) => r !== row);
 			}
 		} finally {
 			jobs.importing = false;
@@ -211,11 +261,19 @@ export async function uniquePath(file: string) {
 	}
 }
 
+export interface ImportResult {
+	status: 'imported' | 'duplicate' | 'failed';
+	message: string;
+}
+
 /**
  * Imports one file. Never throws: failures are logged and the file moved aside.
- * Returns false if the file is not of one of `kinds` and was left in place.
+ * Returns null if the file is not of one of `kinds` and was left in place.
  */
-export async function importFile(file: string, kinds: ReadonlySet<Kind> = new Set(KINDS)) {
+export async function importFile(
+	file: string,
+	kinds: ReadonlySet<Kind> = new Set(KINDS)
+): Promise<ImportResult | null> {
 	const rel = toImportPath(file);
 	const segs = rel.split('/');
 	const dirKind = kindFromDir(segs[0]);
@@ -225,21 +283,26 @@ export async function importFile(file: string, kinds: ReadonlySet<Kind> = new Se
 		const settings = await getSettings();
 		const p = await probe(file);
 		const kind = dirKind ?? guessKind(file, p.tags.genre, p.duration);
-		if (!kinds.has(kind)) return false;
+		if (!kinds.has(kind)) return null;
 		// always cleaned for the target path; only written/stored with cleanMetadata on
 		const tags = cleanTags(p.tags, { kind, fileName, folders });
 
+		// same content already in the library (also as it was before tags were written into it)
+		// (the target check covers library files not hashed yet)
+		const hash = await hashFile(file);
+		const known = await findByHash(hash);
 		let target = destination(kind, tags, fileName, ext(file));
-		if (existsSync(target)) {
-			const existing = await stat(target);
-			const incoming = await stat(file);
-			if (existing.size === incoming.size) {
-				await moveFile(file, await uniquePath(path.join(importDir, DUPLICATES_DIR, rel)));
-				await log(rel, 'duplicate', `Already in the library: ${path.relative(libraryDir, target)}`);
-				return true;
-			}
-			target = await uniquePath(target);
+		const sameAsTarget =
+			!known &&
+			(await stat(target).catch(() => null))?.size === (await stat(file)).size &&
+			(await hashFile(target).catch(() => null)) === hash;
+		if (known || sameAsTarget) {
+			await moveFile(file, await uniquePath(path.join(importDir, DUPLICATES_DIR, rel)));
+			const message = `Already in the library: ${known ?? toLibraryPath(target)}`;
+			await log(rel, 'duplicate', message);
+			return { status: 'duplicate', message };
 		}
+		target = await uniquePath(target);
 
 		// cover: embedded, else image next to the file, else the album's existing cover
 		const sourceDir = path.dirname(file);
@@ -283,10 +346,13 @@ export async function importFile(file: string, kinds: ReadonlySet<Kind> = new Se
 			kind,
 			tags: settings.cleanMetadata ? tags : undefined,
 			// writing tags doesn't change the stream, only the picture (if a cover was embedded)
-			probe: rewritten && cover ? { ...p, picture: { data: cover, format: 'image/jpeg' } } : p
+			probe: rewritten && cover ? { ...p, picture: { data: cover, format: 'image/jpeg' } } : p,
+			// unchanged unless tags were written
+			hash: rewritten ? undefined : hash,
+			importHash: rewritten ? hash : undefined
 		});
-		await log(rel, 'imported', path.relative(libraryDir, target), indexed.id);
-		return true;
+		await log(rel, 'imported', toLibraryPath(target), indexed.id);
+		return { status: 'imported', message: toLibraryPath(target) };
 	} catch (e) {
 		const message = (e as Error).message;
 		console.error(`[stream] import of ${rel} failed:`, message);
@@ -297,7 +363,7 @@ export async function importFile(file: string, kinds: ReadonlySet<Kind> = new Se
 			/* stays where it is and is retried */
 		}
 		await log(rel, 'failed', message);
-		return true;
+		return { status: 'failed', message };
 	}
 }
 
