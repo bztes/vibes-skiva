@@ -22,9 +22,14 @@ class Player {
 	rate = $state(1);
 	shuffle = $state(false);
 	repeat = $state<Repeat>('off');
-	queueOpen = $state(false);
+	/** side panel next to the player (one at a time) */
+	panel = $state<'queue' | 'lyrics' | null>(null);
 	/** sleep timer: pause at this time (ms) or at the end of the current file */
 	sleepAt = $state<number | 'end' | null>(null);
+
+	togglePanel(panel: 'queue' | 'lyrics') {
+		this.panel = this.panel === panel ? null : panel;
+	}
 
 	current = $derived<Track | null>(this.queue[this.index] ?? null);
 	duration = $derived(this.current?.duration ?? 0);

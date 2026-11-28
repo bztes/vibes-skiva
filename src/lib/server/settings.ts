@@ -10,13 +10,16 @@ export interface Settings {
 	writeTags: boolean;
 	/** look up missing covers on iTunes and MusicBrainz */
 	fetchCovers: boolean;
+	/** look up missing lyrics on LRCLIB */
+	fetchLyrics: boolean;
 }
 
 export const DEFAULT_SETTINGS: Settings = {
 	signupOpen: false,
 	cleanMetadata: true,
 	writeTags: true,
-	fetchCovers: true
+	fetchCovers: true,
+	fetchLyrics: true
 };
 
 let cache: Settings | undefined;

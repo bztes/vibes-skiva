@@ -3,9 +3,11 @@
 	import Button from '#lib/components/ui/Button.svelte';
 	import Dialog from '#lib/components/ui/Dialog.svelte';
 	import Field from '#lib/components/ui/Field.svelte';
-	import Input from '#lib/components/ui/Input.svelte';
+	import Input, { input } from '#lib/components/ui/Input.svelte';
 	import { toast } from '#lib/components/ui/toast.svelte.js';
-	import { updateItem } from '#lib/remote/manage.remote.js';
+	import { hasLyrics } from '#lib/lyrics.js';
+	import { getLyrics } from '#lib/remote/library.remote.js';
+	import { getLyricsText, updateItem } from '#lib/remote/manage.remote.js';
 	import type { Track } from '#lib/types.js';
 	import { ImageUp } from '@lucide/svelte';
 
@@ -21,6 +23,9 @@
 	let artistName = $state('');
 	let trackNo = $state('');
 	let discNo = $state('');
+	let lyrics = $state('');
+	/** as loaded, to save only changed lyrics; null while loading */
+	let lyricsBefore = $state<string | null>(null);
 	let busy = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 
@@ -30,9 +35,17 @@
 			artistName = track.artistName ?? '';
 			trackNo = track.trackNo ? String(track.trackNo) : '';
 			discNo = track.discNo ? String(track.discNo) : '';
+			lyrics = '';
+			lyricsBefore = null;
+			if (hasLyrics(track.kind)) void loadLyrics(track.id);
 			open = true;
 		}
 	});
+
+	async function loadLyrics(id: string) {
+		const text = await getLyricsText(id).catch(() => null);
+		if (track?.id === id && text !== null) lyrics = lyricsBefore = text;
+	}
 
 	const num = (s: string) => (s.trim() ? Number(s) : null);
 
@@ -41,13 +54,16 @@
 		if (!track) return;
 		busy = true;
 		try {
+			const lyricsChanged = lyricsBefore !== null && lyrics !== lyricsBefore;
 			await updateItem({
 				id: track.id,
 				title,
 				artistName: artistName || null,
 				trackNo: num(trackNo),
-				discNo: num(discNo)
+				discNo: num(discNo),
+				lyrics: lyricsChanged ? lyrics : undefined
 			});
+			if (lyricsChanged) void getLyrics(track.id).refresh();
 			toast.success('Saved');
 			open = false;
 			onsaved();
@@ -90,6 +106,19 @@
 				<Field label="Track"><Input bind:value={trackNo} inputmode="numeric" /></Field>
 				<Field label="Disc"><Input bind:value={discNo} inputmode="numeric" /></Field>
 			</div>
+			{#if track && hasLyrics(track.kind)}
+				<Field
+					label="Lyrics"
+					hint="Plain text, or LRC ([01:23.45] line) for lyrics that follow the song. Empty removes them."
+				>
+					<textarea
+						bind:value={lyrics}
+						class={input({ mono: true, class: 'h-48 resize-y py-2' })}
+						disabled={lyricsBefore === null}
+						placeholder={lyricsBefore === null ? 'Loading…' : 'No lyrics'}
+						spellcheck="false"></textarea>
+				</Field>
+			{/if}
 		{:else}
 			<Button
 				size="sm"

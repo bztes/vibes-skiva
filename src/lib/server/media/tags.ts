@@ -5,6 +5,8 @@ import { isVideo } from '../../media-formats';
 export interface WriteTagsInput extends Partial<CleanedTags> {
 	/** jpeg data to embed as front cover */
 	cover?: Uint8Array | null;
+	/** LRC or plain text; null removes the lyrics */
+	lyrics?: string | null;
 }
 
 /**
@@ -22,6 +24,7 @@ export async function writeTags(file: string, tags: WriteTagsInput) {
 	if (tags.discNo !== undefined) patch.disk = { no: tags.discNo };
 	if (tags.year !== undefined) patch.date = tags.year ? String(tags.year) : null;
 	if (tags.genre !== undefined) patch.genres = tags.genre;
+	if (tags.lyrics !== undefined) patch.lyrics = tags.lyrics ? [{ text: tags.lyrics }] : null;
 	if (tags.cover) {
 		patch.picture = [{ format: 'image/jpeg', data: tags.cover, type: 'Cover (front)' }];
 	}

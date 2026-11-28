@@ -5,6 +5,7 @@ import { command, query } from '$app/server';
 import { db } from '#lib/server/db/index.js';
 import { item, KINDS } from '#lib/server/db/schema.js';
 import { requireUser, requireUserCommand } from '#lib/server/auth.js';
+import { getItemLyrics } from '#lib/server/media/lyrics.js';
 import { progressByItem, resumePoint } from '#lib/server/resume.js';
 import {
 	genres,
@@ -136,6 +137,13 @@ export const getVideo = query(v.string(), async (id) => {
 	if (!track || track.kind !== 'video') error(404, 'Not found');
 	const [progress] = await userProgress(me.id, [id]);
 	return { track, position: progress && !progress.finished ? progress.position : 0 };
+});
+
+export const getLyrics = query(v.string(), async (id) => {
+	requireUser();
+	const track = await getTrack(id);
+	if (!track) error(404, 'Not found');
+	return getItemLyrics(track);
 });
 
 export const getGenres = query(async () => {

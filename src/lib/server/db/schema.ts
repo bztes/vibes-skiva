@@ -155,6 +155,22 @@ export const itemHash = sqliteTable(
 	(t) => [primaryKey({ columns: [t.itemId, t.hash] }), index('item_hash_hash').on(t.hash)]
 );
 
+/**
+ * Lyrics of an item, looked up the first time they are requested (lib/server/media/lyrics.ts).
+ * A row without text means none were found (looked up again after a while).
+ */
+export const lyrics = sqliteTable('lyrics', {
+	itemId: text('item_id')
+		.primaryKey()
+		.references(() => item.id, { onDelete: 'cascade' }),
+	/** LRC when synced, else plain text; null = none found or removed by hand */
+	text: text('text'),
+	source: text('source', { enum: ['embedded', 'online', 'edit'] }),
+	checkedAt: integer('checked_at', { mode: 'timestamp' })
+		.notNull()
+		.$defaultFn(() => new Date())
+});
+
 export const playlist = sqliteTable('playlist', {
 	id: id(),
 	userId: text('user_id')

@@ -143,6 +143,21 @@ export async function getTrack(id: string) {
 	return t ?? null;
 }
 
+/** A song by title and artist (case-insensitive; artist partly matching as fallback). */
+export async function findItemByName(artist: string | null, title: string) {
+	const rows = await db
+		.select()
+		.from(item)
+		.where(and(eq(item.kind, 'music'), sql`lower(${item.title}) = lower(${title})`))
+		.limit(50);
+	const a = artist?.toLowerCase();
+	return (
+		rows.find((r) => !a || r.artistName?.toLowerCase() === a) ??
+		(a ? rows.find((r) => r.artistName?.toLowerCase().includes(a)) : undefined) ??
+		null
+	);
+}
+
 export async function getTracks(ids: string[]) {
 	if (!ids.length) return [];
 	const rows = await listTracks({ where: inArray(item.id, ids) });

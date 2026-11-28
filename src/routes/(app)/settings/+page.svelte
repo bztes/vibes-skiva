@@ -114,6 +114,12 @@
 				checked={settings.fetchCovers}
 				onchange={(e) => save({ fetchCovers: e.currentTarget.checked })}
 			/>
+			<Switch
+				label="Find lyrics online"
+				description="Songs without lyrics in the file are looked up on LRCLIB when you open the lyrics (sends artist, title, album and duration there)."
+				checked={settings.fetchLyrics}
+				onchange={(e) => save({ fetchLyrics: e.currentTarget.checked })}
+			/>
 		</div>
 	</Card>
 

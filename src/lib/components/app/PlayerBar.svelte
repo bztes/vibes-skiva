@@ -2,6 +2,7 @@
 	import {
 		ChevronDown,
 		ListMusic,
+		MicVocal,
 		Moon,
 		Pause,
 		Play,
@@ -20,9 +21,11 @@
 	import Slider from '#lib/components/ui/Slider.svelte';
 	import { toast } from '#lib/components/ui/toast.svelte.js';
 	import { albumHref, coverUrl, formatTime } from '#lib/format.js';
+	import { hasLyrics } from '#lib/lyrics.js';
 	import { player } from '#lib/player.svelte.js';
 	import Cover from './Cover.svelte';
 	import LikeButton from './LikeButton.svelte';
+	import LyricsPanel from './LyricsPanel.svelte';
 	import QueuePanel from './QueuePanel.svelte';
 
 	let audio: HTMLAudioElement;
@@ -37,6 +40,12 @@
 		player.muted || player.volume === 0 ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2
 	);
 	const RepeatIcon = $derived(player.repeat === 'one' ? Repeat1 : Repeat);
+	const panels = $derived(
+		[
+			{ id: 'lyrics', icon: MicVocal, label: 'Lyrics' } as const,
+			{ id: 'queue', icon: ListMusic, label: 'Queue' } as const
+		].filter((p) => p.id !== 'lyrics' || (t && hasLyrics(t.kind)))
+	);
 
 	onMount(() => {
 		player.restore();
@@ -187,6 +196,24 @@
 	</div>
 {/snippet}
 
+<!-- on the phone the full screen player closes for the panel -->
+{#snippet panelButtons(phone = false)}
+	{#each panels as p (p.id)}
+		<button
+			class={['ctl', !phone && player.panel === p.id && 'text-primary!']}
+			onclick={() => {
+				if (!phone) return player.togglePanel(p.id);
+				expanded = false;
+				player.panel = p.id;
+			}}
+			aria-label={p.label}
+			aria-pressed={phone ? undefined : player.panel === p.id}
+		>
+			<p.icon class={phone ? 'size-5' : 'size-4.5'} />
+		</button>
+	{/each}
+{/snippet}
+
 {#snippet bookExtras()}
 	{#if isBook}
 		<button
@@ -261,14 +288,7 @@
 
 		<div class="flex items-center justify-end gap-1">
 			{@render bookExtras()}
-			<button
-				class={['ctl', player.queueOpen && 'text-primary!']}
-				onclick={() => (player.queueOpen = !player.queueOpen)}
-				aria-label="Queue"
-				aria-pressed={player.queueOpen}
-			>
-				<ListMusic class="size-4.5" />
-			</button>
+			{@render panelButtons()}
 			<button class="ctl" onclick={() => player.toggleMute()} aria-label="Mute">
 				<VolumeIcon class="size-4.5" />
 			</button>
@@ -330,16 +350,7 @@
 				<p class="truncate px-4 text-xs font-semibold tracking-wider text-muted uppercase">
 					{t.albumName ?? ''}
 				</p>
-				<button
-					class="ctl"
-					onclick={() => {
-						expanded = false;
-						player.queueOpen = true;
-					}}
-					aria-label="Queue"
-				>
-					<ListMusic class="size-5" />
-				</button>
+				<div class="flex">{@render panelButtons(true)}</div>
 			</div>
 			<div class="grid flex-1 place-items-center py-6">
 				<Cover
@@ -365,8 +376,10 @@
 	{/if}
 {/if}
 
-{#if player.queueOpen}
-	<QueuePanel onclose={() => (player.queueOpen = false)} />
+{#if player.panel === 'queue'}
+	<QueuePanel onclose={() => (player.panel = null)} />
+{:else if player.panel === 'lyrics'}
+	<LyricsPanel onclose={() => (player.panel = null)} />
 {/if}
 
 <style>

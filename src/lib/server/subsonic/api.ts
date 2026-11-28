@@ -7,6 +7,7 @@ import {
 	deletePlaylist,
 	editPlaylist,
 	existingItemIds,
+	findItemByName,
 	genres,
 	getAlbum,
 	getArtist,
@@ -31,6 +32,8 @@ import {
 } from '../catalog';
 import { getCoverFile } from '../media/covers';
 import { jobs, scanLibrary } from '../media/library';
+import { getItemLyrics } from '../media/lyrics';
+import { plainLyrics } from '../../lyrics';
 import { downloadItem, serveFile, streamItem } from '../media/stream';
 import { mimeOf } from '../../media-formats';
 import type { AlbumCard, ArtistCard, Track } from '../../types';
@@ -259,7 +262,8 @@ const handlers: Record<string, Handler> = {
 		openSubsonicExtensions: [
 			{ name: 'formPost', versions: [1] },
 			{ name: 'apiKeyAuthentication', versions: [1] },
-			{ name: 'transcodeOffset', versions: [1] }
+			{ name: 'transcodeOffset', versions: [1] },
+			{ name: 'songLyrics', versions: [1] }
 		]
 	}),
 	getMusicFolders: async () => ({
@@ -401,8 +405,42 @@ const handlers: Record<string, Handler> = {
 	getArtistInfo2: empty('artistInfo2'),
 	getAlbumInfo: empty('albumInfo'),
 	getAlbumInfo2: empty('albumInfo'),
-	getLyrics: empty('lyrics'),
-	getLyricsBySongId: empty('lyricsList'),
+	getLyrics: async (p) => {
+		const title = p.get('title');
+		const it = title ? await findItemByName(p.get('artist'), title) : null;
+		const found = it ? await getItemLyrics(it) : null;
+		if (!it || !found) return { lyrics: {} };
+		return {
+			lyrics: {
+				artist: it.artistName ?? undefined,
+				title: it.title,
+				value: plainLyrics(found.lines)
+			}
+		};
+	},
+	// OpenSubsonic songLyrics
+	getLyricsBySongId: async (p) => {
+		const it = await rawItem(p.require('id'));
+		const found = await getItemLyrics(it);
+		if (!found) return { lyricsList: { structuredLyrics: [] } };
+		return {
+			lyricsList: {
+				structuredLyrics: [
+					{
+						displayArtist: it.artistName ?? undefined,
+						displayTitle: it.title,
+						lang: 'xxx',
+						offset: 0,
+						synced: found.synced,
+						line: found.lines.map((l) => ({
+							start: l.time === null ? undefined : Math.round(l.time * 1000),
+							value: l.text
+						}))
+					}
+				]
+			}
+		};
+	},
 	getPodcasts: empty('podcasts'),
 	getNewestPodcasts: empty('newestPodcasts'),
 	getInternetRadioStations: empty('internetRadioStations'),

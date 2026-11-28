@@ -75,7 +75,8 @@ export const saveSettings = command(
 			signupOpen: v.boolean(),
 			cleanMetadata: v.boolean(),
 			writeTags: v.boolean(),
-			fetchCovers: v.boolean()
+			fetchCovers: v.boolean(),
+			fetchLyrics: v.boolean()
 		})
 	),
 	async (patch) => {

@@ -17,6 +17,8 @@ import {
 	removeOrphans,
 	upsertArtist
 } from './library';
+import { storeLyrics } from './lyrics';
+import { normalizeLyrics } from '../../lyrics';
 import { probe } from './probe';
 import { writeTags, type WriteTagsInput } from './tags';
 
@@ -104,6 +106,8 @@ export interface ItemPatch {
 	artistName: string | null;
 	trackNo: number | null;
 	discNo: number | null;
+	/** LRC or plain text, empty removes them; undefined leaves them unchanged */
+	lyrics?: string;
 }
 
 /** Library path a video gets for `title`: same folder and extension, free name. */
@@ -121,7 +125,7 @@ async function videoPath(it: Item, title: string) {
 
 export class RenameDuringScanError extends Error {}
 
-export async function updateItem(id: string, patch: ItemPatch) {
+export async function updateItem(id: string, { lyrics, ...patch }: ItemPatch) {
 	const [it] = await db.select().from(item).where(eq(item.id, id));
 	if (!it) return;
 	let file = it.path;
@@ -137,13 +141,16 @@ export async function updateItem(id: string, patch: ItemPatch) {
 		.update(item)
 		.set({ ...patch, path: file, edited: true })
 		.where(eq(item.id, id));
+	const newLyrics = lyrics === undefined ? undefined : normalizeLyrics(lyrics) || null;
+	if (newLyrics !== undefined) await storeLyrics(id, newLyrics);
 	await persist(
 		{ ...it, path: file },
 		{
 			title: patch.title,
 			artist: patch.artistName ?? undefined,
 			trackNo: patch.trackNo,
-			discNo: patch.discNo
+			discNo: patch.discNo,
+			lyrics: newLyrics
 		}
 	);
 }

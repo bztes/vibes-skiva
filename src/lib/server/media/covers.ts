@@ -4,6 +4,7 @@ import { access, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import type { Kind } from '../db/schema';
+import { getJson, USER_AGENT } from '../http';
 import { coversDir } from '../paths';
 import { isImage } from '../../media-formats';
 
@@ -107,26 +108,12 @@ export async function findFolderCover(dir: string) {
 
 // --- online lookup -----------------------------------------------------------
 
-const USER_AGENT = `vibes-stream/${__APP_VERSION__} (https://github.com/bztes/vibes-stream)`;
-
 export interface CoverCandidate {
 	url: string;
 	thumb: string;
 	source: 'iTunes' | 'MusicBrainz';
 	title: string;
 	artist: string;
-}
-
-async function getJson<T>(url: string): Promise<T | null> {
-	try {
-		const res = await fetch(url, {
-			headers: { 'user-agent': USER_AGENT, accept: 'application/json' },
-			signal: AbortSignal.timeout(10_000)
-		});
-		return res.ok ? ((await res.json()) as T) : null;
-	} catch {
-		return null;
-	}
 }
 
 async function searchItunes(term: string, kind: Kind): Promise<CoverCandidate[]> {

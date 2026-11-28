@@ -16,6 +16,7 @@ import {
 import { fetchOnlineCover, findFolderCover, saveCover } from './covers';
 import { videoFrame } from './ffmpeg';
 import { addHash, hashFile } from './hash';
+import { forgetFileLyrics } from './lyrics';
 import { ext, guessKind, isMedia, KIND_DIRS, kindFromDir, mimeOf } from '../../media-formats';
 import { probe, type Probe } from './probe';
 
@@ -220,6 +221,7 @@ export async function indexFile(abs: string, opts: IndexOptions = {}): Promise<I
 		(await db.select({ id: itemHash.itemId }).from(itemHash).where(eq(itemHash.itemId, row.id)))
 			.length > 0;
 	if (!hashed) await addHash(row.id, opts.hash ?? (await hashFile(abs)));
+	if (existing && !unchanged) await forgetFileLyrics(row.id);
 	if (opts.importHash) await addHash(row.id, opts.importHash);
 
 	if (albumRow && !albumRow.cover) {

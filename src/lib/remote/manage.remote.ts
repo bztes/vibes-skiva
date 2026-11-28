@@ -5,7 +5,7 @@ import { command, query } from '$app/server';
 import { db } from '#lib/server/db/index.js';
 import { album, importLog, item, KINDS } from '#lib/server/db/schema.js';
 import { requireAdmin } from '#lib/server/auth.js';
-import { listAlbums, listTracks } from '#lib/server/catalog.js';
+import { getTrack, listAlbums, listTracks } from '#lib/server/catalog.js';
 import { downloadImage, searchCovers as findCovers } from '#lib/server/media/covers.js';
 import {
 	cleanAlbum as runCleanAlbum,
@@ -17,6 +17,7 @@ import {
 	updateItem as runUpdateItem
 } from '#lib/server/media/edit.js';
 import { hasFfmpeg } from '#lib/server/media/ffmpeg.js';
+import { getEditableLyrics } from '#lib/server/media/lyrics.js';
 import {
 	cancelImport,
 	clearImportList,
@@ -126,7 +127,9 @@ export const updateItem = command(
 		title: text,
 		artistName: optionalText,
 		trackNo: optionalInt,
-		discNo: optionalInt
+		discNo: optionalInt,
+		/** LRC or plain text, empty removes them; left out: unchanged */
+		lyrics: v.optional(v.pipe(v.string(), v.maxLength(100_000)))
 	}),
 	async ({ id, ...patch }) => {
 		requireAdmin();
@@ -140,6 +143,14 @@ export const updateItem = command(
 		}
 	}
 );
+
+/** Stored or embedded lyrics as text, for the editor (no online lookup). */
+export const getLyricsText = query(v.string(), async (id) => {
+	requireAdmin();
+	const track = await getTrack(id);
+	if (!track) error(404, 'Not found');
+	return getEditableLyrics(track);
+});
 
 export const cleanAlbum = command(v.string(), async (id) => {
 	requireAdmin();
