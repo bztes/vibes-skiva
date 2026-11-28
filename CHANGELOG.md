@@ -1,5 +1,11 @@
 # @bztes/vibes-stream
 
+## 0.2.1
+
+### Patch Changes
+
+- [`524599e`](https://github.com/bztes/vibes-stream/commit/524599e261b869805bdb617a83f2d554903071a8) Thanks [@bztes](https://github.com/bztes)! - Uploading files no longer imports the other files waiting in the import folder
+
 ## 0.2.0
 
 ### Minor Changes
