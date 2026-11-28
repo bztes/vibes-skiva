@@ -1,5 +1,17 @@
 # @bztes/vibes-stream
 
+## 0.3.0
+
+### Minor Changes
+
+- [`3a002a5`](https://github.com/bztes/vibes-stream/commit/3a002a588768961367e85e756d8ca22ec82b17ab) Thanks [@bztes](https://github.com/bztes)! - Duplicates are detected by file content (SHA-256) instead of name and size. Uploads hash each file in the browser first and skip files the library already has
+
+- [`3a002a5`](https://github.com/bztes/vibes-stream/commit/3a002a588768961367e85e756d8ca22ec82b17ab) Thanks [@bztes](https://github.com/bztes)! - "Import now" lists its files with their progress, like uploads. Uploads and imports can be canceled, and files can be removed from both lists
+
+### Patch Changes
+
+- [`3a002a5`](https://github.com/bztes/vibes-stream/commit/3a002a588768961367e85e756d8ca22ec82b17ab) Thanks [@bztes](https://github.com/bztes)! - Uploads keep running when you leave the library page, and the sidebar shows their progress
+
 ## 0.2.1
 
 ### Patch Changes
