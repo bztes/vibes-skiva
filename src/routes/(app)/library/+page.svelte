@@ -89,7 +89,7 @@
 
 <svelte:head><title>Library · Stream</title></svelte:head>
 
-<div class="mx-auto grid max-w-5xl gap-6 px-4 pt-8 pb-12 md:px-6">
+<div class="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 pt-8 pb-12 md:px-6">
 	<div class="flex flex-wrap items-end justify-between gap-4">
 		<div>
 			<h1 class="text-3xl font-black tracking-tight">Library</h1>
@@ -131,7 +131,9 @@
 	</div>
 
 	{#if busy}
-		<div class="grid gap-2 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm">
+		<div
+			class="grid grid-cols-1 gap-2 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm"
+		>
 			{#if s.jobs.scanning}
 				<p class="flex items-center gap-2">
 					<LoaderCircle class="size-4 animate-spin text-primary" /> Scanning the library: {s.jobs
@@ -140,8 +142,11 @@
 			{/if}
 			{#if s.jobs.importing}
 				<p class="flex items-center gap-2">
-					<LoaderCircle class="size-4 animate-spin text-primary" /> Importing {s.jobs.importCurrent}
-					{#if s.jobs.importQueue > 1}<span class="text-muted">
+					<LoaderCircle class="size-4 shrink-0 animate-spin text-primary" />
+					<span class="min-w-0 truncate" title={s.jobs.importCurrent}>
+						Importing {s.jobs.importCurrent}
+					</span>
+					{#if s.jobs.importQueue > 1}<span class="shrink-0 text-muted">
 							({s.jobs.importQueue - 1} more)
 						</span>{/if}
 				</p>
@@ -177,7 +182,7 @@
 				<FolderInput /> Import now
 			</Button>
 		{/snippet}
-		<div class="grid gap-3 text-sm">
+		<div class="grid grid-cols-1 gap-3 text-sm">
 			<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Types to import">
 				<span class="text-muted">Import:</span>
 				{#each kinds as k (k.key)}
@@ -206,7 +211,10 @@
 				of types not selected stay in the folder.
 			</p>
 			<div class="flex items-center gap-2">
-				<code class="min-w-0 flex-1 truncate rounded-lg bg-surface px-3 py-2 font-mono text-xs">
+				<code
+					title={s.importDir}
+					class="min-w-0 flex-1 truncate rounded-lg bg-surface px-3 py-2 font-mono text-xs"
+				>
 					{s.importDir}
 				</code>
 				<Button
@@ -243,8 +251,8 @@
 						<CircleAlert class="mt-0.5 size-4 shrink-0 text-danger" />
 					{/if}
 					<div class="min-w-0 flex-1">
-						<p class="truncate font-medium">{e.file}</p>
-						{#if e.message}<p class="truncate text-xs text-muted">
+						<p class="truncate font-medium" title={e.file}>{e.file}</p>
+						{#if e.message}<p class="truncate text-xs text-muted" title={e.message}>
 								{e.status === 'imported' ? '→ ' : ''}{e.message}
 							</p>{/if}
 					</div>
@@ -265,7 +273,7 @@
 	{#if issues.current}
 		{@const i = issues.current}
 		{#if i.noCover.length || i.unknown.length || i.videosNoCover.length}
-			<section class="grid gap-6">
+			<section class="grid grid-cols-1 gap-6">
 				<div class="flex flex-wrap items-center justify-between gap-3">
 					<h2 class="flex items-center gap-2 text-xl font-bold">
 						<Sparkles class="size-5 text-primary" /> Needs a look
