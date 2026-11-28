@@ -50,9 +50,9 @@ export const startScan = command(v.optional(v.boolean()), async (full) => {
 	void scanLibrary({ full: !!full }).catch((e) => console.error('[stream] scan failed', e));
 });
 
-export const runImport = command(async () => {
+export const runImport = command(v.optional(v.array(v.picklist(KINDS))), async (kinds) => {
 	requireAdmin();
-	kickImport();
+	kickImport(kinds);
 });
 
 export const fetchMissingCovers = command(async () => {

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { and, desc, eq, lt } from 'drizzle-orm';
 import { db } from '../db';
-import { album, importLog, type Kind } from '../db/schema';
+import { album, importLog, KINDS, type Kind } from '../db/schema';
 import { DUPLICATES_DIR, FAILED_DIR, importDir, libraryDir, toImportPath } from '../paths';
 import { getSettings } from '../settings';
 import { cleanTags, safeSegment, type CleanedTags, UNKNOWN_ALBUM } from './clean';
@@ -22,35 +22,45 @@ import { writeTags } from './tags';
 /** finished uploads: complete, no need to wait for them to settle */
 const ready = new Set<string>();
 let running: Promise<void> | null = null;
-let again = false;
+/** kinds requested while a pass was running, imported right after it */
+let again: Set<Kind> | null = null;
 
 export function markReady(file: string) {
 	ready.add(file);
 }
 
-/** Runs an import pass now (or once more right after the current one). */
-export function kickImport() {
+/**
+ * Runs an import pass now (or once more right after the current one).
+ * Only files of the given kinds are imported, the others stay in the import folder.
+ */
+export function kickImport(kinds: readonly Kind[] = KINDS) {
 	if (running) {
-		again = true;
+		again ??= new Set();
+		for (const k of kinds) again.add(k);
 		return;
 	}
-	running = importPass()
+	running = importPass(new Set(kinds))
 		.catch((e) => console.error('[stream] import failed', e))
 		.finally(() => {
 			running = null;
 			if (again) {
-				again = false;
-				kickImport();
+				const next = [...again];
+				again = null;
+				kickImport(next);
 			}
 		});
 }
 
-async function importPass() {
+async function importPass(kinds: ReadonlySet<Kind>) {
+	if (!kinds.size) return;
 	const due: string[] = [];
 	for await (const file of walkMedia(importDir, [
 		path.join(importDir, FAILED_DIR),
 		path.join(importDir, DUPLICATES_DIR)
 	])) {
+		// type known from the folder: skip unwanted files without probing them
+		const dirKind = kindFromDir(toImportPath(file).split('/')[0]);
+		if (dirKind && !kinds.has(dirKind)) continue;
 		const info = await stat(file).catch(() => null);
 		if (!info) continue;
 		// changed in the last few seconds: probably still being copied, left for the next run
@@ -67,8 +77,7 @@ async function importPass() {
 		for (const file of due) {
 			jobs.importCurrent = toImportPath(file);
 			dirs.add(path.dirname(file));
-			await importFile(file);
-			ready.delete(file);
+			if (await importFile(file, kinds)) ready.delete(file);
 			jobs.importQueue--;
 		}
 	} finally {
@@ -149,8 +158,11 @@ export async function uniquePath(file: string) {
 	}
 }
 
-/** Imports one file. Never throws: failures are logged and the file moved aside. */
-export async function importFile(file: string) {
+/**
+ * Imports one file. Never throws: failures are logged and the file moved aside.
+ * Returns false if the file is not of one of `kinds` and was left in place.
+ */
+export async function importFile(file: string, kinds: ReadonlySet<Kind> = new Set(KINDS)) {
 	const rel = toImportPath(file);
 	const segs = rel.split('/');
 	const dirKind = kindFromDir(segs[0]);
@@ -160,6 +172,7 @@ export async function importFile(file: string) {
 		const settings = await getSettings();
 		const p = await probe(file);
 		const kind = dirKind ?? guessKind(file, p.tags.genre, p.duration);
+		if (!kinds.has(kind)) return false;
 		// always cleaned for the target path; only written/stored with cleanMetadata on
 		const tags = cleanTags(p.tags, { kind, fileName, folders });
 
@@ -170,7 +183,7 @@ export async function importFile(file: string) {
 			if (existing.size === incoming.size) {
 				await moveFile(file, await uniquePath(path.join(importDir, DUPLICATES_DIR, rel)));
 				await log(rel, 'duplicate', `Already in the library: ${path.relative(libraryDir, target)}`);
-				return;
+				return true;
 			}
 			target = await uniquePath(target);
 		}
@@ -220,6 +233,7 @@ export async function importFile(file: string) {
 			probe: rewritten && cover ? { ...p, picture: { data: cover, format: 'image/jpeg' } } : p
 		});
 		await log(rel, 'imported', path.relative(libraryDir, target), indexed.id);
+		return true;
 	} catch (e) {
 		const message = (e as Error).message;
 		console.error(`[stream] import of ${rel} failed:`, message);
@@ -230,6 +244,7 @@ export async function importFile(file: string) {
 			/* stays where it is and is retried */
 		}
 		await log(rel, 'failed', message);
+		return true;
 	}
 }
 

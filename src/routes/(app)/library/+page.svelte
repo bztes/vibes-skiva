@@ -75,6 +75,16 @@
 		{ key: 'audiobook', label: 'Audiobooks', icon: BookAudio },
 		{ key: 'video', label: 'Videos', icon: Clapperboard }
 	] as const;
+	type KindKey = (typeof kinds)[number]['key'];
+
+	/** what "Import now" picks up from the import folder */
+	let importKinds = $state<KindKey[]>(kinds.map((k) => k.key));
+
+	function toggleImportKind(key: KindKey) {
+		importKinds = importKinds.includes(key)
+			? importKinds.filter((k) => k !== key)
+			: [...importKinds, key];
+	}
 </script>
 
 <svelte:head><title>Library · Stream</title></svelte:head>
@@ -161,20 +171,39 @@
 			<Button
 				size="sm"
 				variant="primary"
-				onclick={() => act(() => runImport(), 'Import started')}
-				disabled={s.jobs.importing}
+				onclick={() => act(() => runImport(importKinds), 'Import started')}
+				disabled={s.jobs.importing || !importKinds.length}
 			>
 				<FolderInput /> Import now
 			</Button>
 		{/snippet}
 		<div class="grid gap-3 text-sm">
+			<div class="flex flex-wrap items-center gap-2" role="group" aria-label="Types to import">
+				<span class="text-muted">Import:</span>
+				{#each kinds as k (k.key)}
+					{@const on = importKinds.includes(k.key)}
+					<button
+						type="button"
+						class={[
+							'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-medium transition-colors [&_svg]:size-4',
+							on ? 'bg-fg text-bg' : 'bg-raised text-muted hover:bg-line hover:text-fg'
+						]}
+						aria-pressed={on}
+						onclick={() => toggleImportKind(k.key)}
+					>
+						<k.icon />
+						{k.label}
+					</button>
+				{/each}
+			</div>
 			<p class="text-muted">
 				Copy files into this folder, e.g. with a network share or <code class="font-mono text-xs">
 					rsync
 				</code>. Click <strong>Import now</strong> when the copy is complete. Subfolders
 				<code class="font-mono text-xs">music</code>,
 				<code class="font-mono text-xs">audiobooks</code>
-				and <code class="font-mono text-xs">videos</code> set the type; elsewhere it is detected.
+				and <code class="font-mono text-xs">videos</code> set the type; elsewhere it is detected. Files
+				of types not selected stay in the folder.
 			</p>
 			<div class="flex items-center gap-2">
 				<code class="min-w-0 flex-1 truncate rounded-lg bg-surface px-3 py-2 font-mono text-xs">
