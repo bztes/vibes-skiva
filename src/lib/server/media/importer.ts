@@ -1,0 +1,254 @@
+import { copyFile, mkdir, readdir, readFile, rename, rmdir, stat, unlink } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { and, desc, eq, lt } from 'drizzle-orm';
+import { db } from '../db';
+import { album, importLog, type Kind } from '../db/schema';
+import { DUPLICATES_DIR, FAILED_DIR, importDir, libraryDir, toImportPath } from '../paths';
+import { getSettings } from '../settings';
+import { cleanTags, safeSegment, type CleanedTags, UNKNOWN_ALBUM } from './clean';
+import { findFolderCover, getCoverData, saveCover } from './covers';
+import { ext, guessKind, isImage, isMedia, KIND_DIRS, kindFromDir } from '../../media-formats';
+import { albumKey, indexFile, jobs, queueMissingCovers, walkMedia } from './library';
+import { probe } from './probe';
+import { writeTags } from './tags';
+
+/**
+ * Files in IMPORT_DIR are imported on request ("Import now", or after an upload):
+ * tags are cleaned, written into the file, and the file is moved into the library.
+ * Failed files go to IMPORT_DIR/_failed.
+ */
+
+/** finished uploads: complete, no need to wait for them to settle */
+const ready = new Set<string>();
+let running: Promise<void> | null = null;
+let again = false;
+
+export function markReady(file: string) {
+	ready.add(file);
+}
+
+/** Runs an import pass now (or once more right after the current one). */
+export function kickImport() {
+	if (running) {
+		again = true;
+		return;
+	}
+	running = importPass()
+		.catch((e) => console.error('[stream] import failed', e))
+		.finally(() => {
+			running = null;
+			if (again) {
+				again = false;
+				kickImport();
+			}
+		});
+}
+
+async function importPass() {
+	const due: string[] = [];
+	for await (const file of walkMedia(importDir, [
+		path.join(importDir, FAILED_DIR),
+		path.join(importDir, DUPLICATES_DIR)
+	])) {
+		const info = await stat(file).catch(() => null);
+		if (!info) continue;
+		// changed in the last few seconds: probably still being copied, left for the next run
+		if (ready.has(file) || Date.now() - info.mtimeMs > 5000) due.push(file);
+	}
+	if (!due.length) return;
+
+	// albums in order, tracks in order
+	due.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	jobs.importing = true;
+	jobs.importQueue = due.length;
+	const dirs = new Set<string>();
+	try {
+		for (const file of due) {
+			jobs.importCurrent = toImportPath(file);
+			dirs.add(path.dirname(file));
+			await importFile(file);
+			ready.delete(file);
+			jobs.importQueue--;
+		}
+	} finally {
+		jobs.importing = false;
+		jobs.importCurrent = null;
+		jobs.importQueue = 0;
+	}
+	for (const dir of dirs) await cleanupDir(dir);
+	await trimLog();
+	void queueMissingCovers();
+}
+
+async function log(
+	file: string,
+	status: 'imported' | 'duplicate' | 'failed',
+	message?: string,
+	itemId?: string
+) {
+	await db.insert(importLog).values({ file, status, message, itemId });
+}
+
+async function trimLog() {
+	const [row] = await db
+		.select({ id: importLog.id })
+		.from(importLog)
+		.orderBy(desc(importLog.id))
+		.limit(1)
+		.offset(2000);
+	if (row) await db.delete(importLog).where(lt(importLog.id, row.id));
+}
+
+/** Where a file goes in the library. */
+export function destination(kind: Kind, tags: CleanedTags, fileName: string, suffix: string) {
+	const dir = KIND_DIRS[kind];
+	if (kind === 'video') return path.join(libraryDir, dir, `${safeSegment(tags.title)}.${suffix}`);
+	const artistDir = safeSegment(tags.albumArtist);
+	const albumDir = safeSegment(tags.album ?? UNKNOWN_ALBUM);
+	if (kind === 'audiobook') {
+		// keep the original file names: their order is the chapter order
+		return path.join(
+			libraryDir,
+			dir,
+			artistDir,
+			albumDir,
+			`${safeSegment(fileName, 160)}.${suffix}`
+		);
+	}
+	const disc = tags.discNo && tags.discNo > 1 ? `${tags.discNo}-` : '';
+	const track = tags.trackNo ? `${disc}${String(tags.trackNo).padStart(2, '0')} ` : '';
+	return path.join(
+		libraryDir,
+		dir,
+		artistDir,
+		albumDir,
+		`${track}${safeSegment(tags.title, 150)}.${suffix}`
+	);
+}
+
+async function moveFile(from: string, to: string) {
+	await mkdir(path.dirname(to), { recursive: true });
+	try {
+		await rename(from, to);
+	} catch (e) {
+		if ((e as NodeJS.ErrnoException).code !== 'EXDEV') throw e;
+		// import and library on different file systems
+		await copyFile(from, to);
+		await unlink(from);
+	}
+}
+
+/** `file`, or `name (2).ext`, `name (3).ext`, ... if it is taken. */
+export async function uniquePath(file: string) {
+	if (!existsSync(file)) return file;
+	const { dir, name, ext: e } = path.parse(file);
+	for (let i = 2; ; i++) {
+		const next = path.join(dir, `${name} (${i})${e}`);
+		if (!existsSync(next)) return next;
+	}
+}
+
+/** Imports one file. Never throws: failures are logged and the file moved aside. */
+export async function importFile(file: string) {
+	const rel = toImportPath(file);
+	const segs = rel.split('/');
+	const dirKind = kindFromDir(segs[0]);
+	const folders = segs.slice(dirKind ? 1 : 0, -1);
+	const fileName = path.parse(file).name;
+	try {
+		const settings = await getSettings();
+		const p = await probe(file);
+		const kind = dirKind ?? guessKind(file, p.tags.genre, p.duration);
+		// always cleaned for the target path; only written/stored with cleanMetadata on
+		const tags = cleanTags(p.tags, { kind, fileName, folders });
+
+		let target = destination(kind, tags, fileName, ext(file));
+		if (existsSync(target)) {
+			const existing = await stat(target);
+			const incoming = await stat(file);
+			if (existing.size === incoming.size) {
+				await moveFile(file, await uniquePath(path.join(importDir, DUPLICATES_DIR, rel)));
+				await log(rel, 'duplicate', `Already in the library: ${path.relative(libraryDir, target)}`);
+				return;
+			}
+			target = await uniquePath(target);
+		}
+
+		// cover: embedded, else image next to the file, else the album's existing cover
+		const sourceDir = path.dirname(file);
+		let cover: Uint8Array | null = null;
+		let folderCover: string | null = null;
+		if (!p.picture && kind !== 'video') {
+			folderCover = await findFolderCover(sourceDir);
+			if (folderCover) {
+				const hash = await saveCover(await readFile(folderCover));
+				if (hash) cover = await getCoverData(hash);
+			} else {
+				const [known] = await db
+					.select({ cover: album.cover })
+					.from(album)
+					.where(
+						and(
+							eq(album.kind, kind),
+							eq(album.key, albumKey(tags.albumArtist, tags.album ?? tags.title))
+						)
+					);
+				if (known?.cover) cover = await getCoverData(known.cover);
+			}
+		}
+
+		await moveFile(file, target);
+
+		if (settings.writeTags && settings.cleanMetadata) {
+			await writeTags(target, { ...tags, cover });
+		}
+		// keep the folder image with the album, for other players
+		if (folderCover) {
+			const dest = path.join(
+				path.dirname(target),
+				`cover${path.extname(folderCover).toLowerCase()}`
+			);
+			if (!existsSync(dest)) await copyFile(folderCover, dest).catch(() => undefined);
+		}
+
+		const rewritten = settings.writeTags && settings.cleanMetadata;
+		const indexed = await indexFile(target, {
+			kind,
+			tags: settings.cleanMetadata ? tags : undefined,
+			// writing tags doesn't change the stream, only the picture (if a cover was embedded)
+			probe: rewritten && cover ? { ...p, picture: { data: cover, format: 'image/jpeg' } } : p
+		});
+		await log(rel, 'imported', path.relative(libraryDir, target), indexed.id);
+	} catch (e) {
+		const message = (e as Error).message;
+		console.error(`[stream] import of ${rel} failed:`, message);
+		try {
+			if (existsSync(file))
+				await moveFile(file, await uniquePath(path.join(importDir, FAILED_DIR, rel)));
+		} catch {
+			/* stays where it is and is retried */
+		}
+		await log(rel, 'failed', message);
+	}
+}
+
+/** Removes folders that only have images/text files left, up to the kind folder. */
+async function cleanupDir(dir: string) {
+	const stop = new Set([
+		importDir,
+		...Object.values(KIND_DIRS).map((d) => path.join(importDir, d))
+	]);
+	let current = dir;
+	while (current.startsWith(importDir + path.sep) && !stop.has(current)) {
+		const entries = await readdir(current).catch(() => null);
+		if (!entries) return;
+		if (entries.some((f) => isMedia(f) || !isLeftover(f))) return;
+		for (const f of entries) await unlink(path.join(current, f)).catch(() => undefined);
+		await rmdir(current).catch(() => undefined);
+		current = path.dirname(current);
+	}
+}
+
+const isLeftover = (f: string) =>
+	isImage(f) || /\.(nfo|txt|m3u8?|cue|log|sfv|url|db|ini|ds_store)$/i.test(f) || f.startsWith('.');

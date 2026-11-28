@@ -1,0 +1,126 @@
+@import 'tailwindcss';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+	--font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+	--font-mono: 'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+	/*
+	 * Brand palette. Change these values to re-color the app.
+	 */
+	--color-accent-50: oklch(0.97 0.03 165);
+	--color-accent-100: oklch(0.94 0.06 165);
+	--color-accent-200: oklch(0.89 0.11 165);
+	--color-accent-300: oklch(0.84 0.15 165);
+	--color-accent-400: oklch(0.78 0.17 163);
+	--color-accent-500: oklch(0.72 0.17 162);
+	--color-accent-600: oklch(0.6 0.15 162);
+	--color-accent-700: oklch(0.5 0.12 163);
+	--color-accent-800: oklch(0.41 0.09 164);
+	--color-accent-900: oklch(0.34 0.07 165);
+	--color-accent-950: oklch(0.24 0.05 166);
+
+	/*
+	 * Semantic colors (light mode). Dark mode overrides live in `.dark` below.
+	 */
+	--color-primary: var(--color-accent-600);
+	--color-primary-hover: var(--color-accent-700);
+	--color-primary-foreground: var(--color-white);
+	--color-link: var(--color-accent-700);
+	--color-ring: var(--color-accent-500);
+
+	/* surfaces: app background, panels, raised elements */
+	--color-bg: var(--color-zinc-100);
+	--color-surface: var(--color-white);
+	--color-raised: var(--color-zinc-100);
+	--color-line: var(--color-zinc-200);
+	--color-fg: var(--color-zinc-900);
+	--color-muted: var(--color-zinc-500);
+
+	--color-success: var(--color-emerald-600);
+	--color-warning: var(--color-amber-600);
+	--color-danger: var(--color-red-600);
+	--color-danger-hover: var(--color-red-700);
+	--color-danger-foreground: var(--color-white);
+
+	--animate-fade-in: fade-in 150ms ease-out;
+	--animate-slide-up: slide-up 200ms cubic-bezier(0.16, 1, 0.3, 1);
+	--animate-eq: eq 900ms ease-in-out infinite;
+
+	@keyframes fade-in {
+		from {
+			opacity: 0;
+		}
+	}
+	@keyframes slide-up {
+		from {
+			opacity: 0;
+			transform: translateY(8px) scale(0.98);
+		}
+	}
+	@keyframes eq {
+		0%,
+		100% {
+			transform: scaleY(0.3);
+		}
+		50% {
+			transform: scaleY(1);
+		}
+	}
+}
+
+@layer base {
+	.dark {
+		--color-primary: var(--color-accent-400);
+		--color-primary-hover: var(--color-accent-300);
+		--color-primary-foreground: var(--color-zinc-950);
+		--color-link: var(--color-accent-400);
+		--color-ring: var(--color-accent-400);
+
+		--color-bg: oklch(0.12 0 0);
+		--color-surface: oklch(0.17 0.004 270);
+		--color-raised: oklch(0.22 0.005 270);
+		--color-line: oklch(0.27 0.005 270);
+		--color-fg: var(--color-zinc-100);
+		--color-muted: var(--color-zinc-400);
+
+		--color-success: var(--color-emerald-400);
+		--color-warning: var(--color-amber-400);
+		--color-danger: var(--color-red-500);
+		--color-danger-hover: var(--color-red-600);
+	}
+
+	html {
+		@apply bg-bg text-fg antialiased;
+		color-scheme: light;
+	}
+	html.dark {
+		color-scheme: dark;
+	}
+	html:has(dialog:modal) {
+		overflow: hidden;
+	}
+	::selection {
+		@apply bg-primary/30;
+	}
+	button:not(:disabled),
+	[role='button']:not(:disabled) {
+		cursor: pointer;
+	}
+	dialog::backdrop {
+		@apply bg-black/60 backdrop-blur-sm;
+	}
+}
+
+@utility scrollbar-thin {
+	scrollbar-width: thin;
+	scrollbar-color: var(--color-line) transparent;
+}
+
+@utility scrollbar-none {
+	scrollbar-width: none;
+	&::-webkit-scrollbar {
+		display: none;
+	}
+}

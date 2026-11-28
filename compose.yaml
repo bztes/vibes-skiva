@@ -1,0 +1,21 @@
+# Settings go into a .env file next to this file, see .env.example.
+
+services:
+  stream:
+    image: ghcr.io/bztes/vibes-stream:latest
+    restart: unless-stopped
+    # Files in the library belong to this user (create the folders before the first start)
+    user: '${PUID:-1000}:${PGID:-1000}'
+    environment:
+      - ORIGIN
+    ports:
+      - '${PORT:-3000}:3000'
+    volumes:
+      # Database, covers and caches
+      - ${DATA_DIR:-./data}:/data
+      # Your media: music/, audiobooks/ and videos/ are created inside.
+      # Existing files are indexed in place.
+      - ${LIBRARY_DIR:-./library}:/library
+      # Inbox: files put here (or into music/, audiobooks/, videos/ inside it)
+      # are cleaned up, tagged and moved into the library.
+      - ${IMPORT_DIR:-./import}:/import
