@@ -1,5 +1,11 @@
 # @bztes/vibes-stream
 
+## 0.4.0
+
+### Minor Changes
+
+- [`a7f9e4f`](https://github.com/bztes/vibes-stream/commit/a7f9e4f5e3ff5c40ec4f27bc4ea3b34f8b6f99db) Thanks [@bztes](https://github.com/bztes)! - Synced lyrics in the player, from file tags or LRCLIB, editable and available to Subsonic apps
+
 ## 0.3.0
 
 ### Minor Changes
