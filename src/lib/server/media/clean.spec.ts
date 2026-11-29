@@ -3,6 +3,7 @@ import {
 	cleanTags,
 	cleanText,
 	fixCase,
+	groupArtist,
 	parseFileName,
 	parseFolderName,
 	safeSegment,
@@ -130,6 +131,32 @@ describe('cleanTags', () => {
 			album: 'Zweites Buch'
 		});
 	});
+	it('keeps mix tapes together', () => {
+		const ctx = { kind: 'music' as const, fileName: 'x', folders: ['Mixtape'] };
+		expect(
+			cleanTags({ artist: 'A', album: 'Mix' }, { ...ctx, groupArtist: VARIOUS })
+		).toMatchObject({ artist: 'A', albumArtist: VARIOUS });
+		expect(cleanTags({ artist: 'A', album: 'Mix', compilation: true }, ctx)).toMatchObject({
+			albumArtist: VARIOUS
+		});
+		// the album artist tag and artist folders win
+		expect(
+			cleanTags(
+				{ artist: 'A', albumArtist: 'DJ X', album: 'Mix' },
+				{ ...ctx, groupArtist: VARIOUS }
+			)
+		).toMatchObject({ albumArtist: 'DJ X' });
+		expect(
+			cleanTags(
+				{ artist: 'A', album: 'Mix' },
+				{ ...ctx, folders: ['DJ X', 'Mix'], groupArtist: VARIOUS }
+			)
+		).toMatchObject({ albumArtist: 'DJ X' });
+		expect(cleanTags({ artist: 'A' }, { ...ctx, folders: ['VA - Mix'] })).toMatchObject({
+			albumArtist: VARIOUS,
+			album: 'Mix'
+		});
+	});
 	it('uses the title as book for single file audiobooks', () => {
 		const tags = cleanTags(
 			{ title: 'The Hobbit', artist: 'J.R.R. Tolkien' },
@@ -143,5 +170,30 @@ describe('safeSegment', () => {
 	it('removes forbidden characters', () => {
 		expect(safeSegment('AC/DC: Live?')).toBe('AC_DC_ Live_');
 		expect(safeSegment('...')).toBe('_');
+	});
+});
+
+describe('groupArtist', () => {
+	const song = (artist: string, album = 'Mix') => ({ artist, album });
+	it('is various artists for songs of different artists', () => {
+		const files = [song('A'), song('B'), song('C')];
+		expect(groupArtist(files[0], files)).toBe(VARIOUS);
+		expect(groupArtist(song('A'), [song('A'), song('B')])).toBe(VARIOUS);
+	});
+	it('is the main artist if most songs are by them', () => {
+		const files = [song('A'), song('A feat. B'), song('A'), song('A (ft. C)')];
+		expect(groupArtist(files[1], files)).toBe('A');
+		expect(groupArtist(song('A'), [song('A'), song('A'), song('D')])).toBe('A');
+	});
+	it('leaves albums alone that need no grouping', () => {
+		// one artist, a single song, album artist tags, no album, other albums in the folder
+		expect(groupArtist(song('A'), [song('A'), song('a')])).toBeNull();
+		expect(groupArtist(song('A'), [song('A')])).toBeNull();
+		expect(groupArtist(song('A'), [song('A'), { ...song('B'), albumArtist: 'B' }])).toBeNull();
+		expect(groupArtist({ artist: 'A' }, [{ artist: 'A' }, { artist: 'B' }])).toBeNull();
+		expect(groupArtist(song('A'), [song('A'), song('B', 'Other')])).toBeNull();
+	});
+	it('follows the compilation flag', () => {
+		expect(groupArtist(song('A'), [song('A'), { ...song('A'), compilation: true }])).toBe(VARIOUS);
 	});
 });

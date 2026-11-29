@@ -8,17 +8,31 @@ import { getSettings } from '../settings';
 import {
 	cleanTags,
 	cleanText,
+	folderArtist,
+	groupArtist,
+	keyOf,
 	type CleanedTags,
+	type Tags,
 	UNKNOWN_ALBUM,
 	UNKNOWN_ARTIST,
-	UNKNOWN_AUTHOR
+	UNKNOWN_AUTHOR,
+	VARIOUS
 } from './clean';
 import { fetchOnlineCover, findFolderCover, saveCover } from './covers';
 import { videoFrame } from './ffmpeg';
 import { addHash, hashFile } from './hash';
 import { forgetFileLyrics } from './lyrics';
-import { ext, guessKind, isMedia, KIND_DIRS, kindFromDir, mimeOf } from '../../media-formats';
-import { probe, type Probe } from './probe';
+import {
+	ext,
+	guessKind,
+	isAudio,
+	isMedia,
+	KIND_DIRS,
+	kindFromDir,
+	mimeOf
+} from '../../media-formats';
+import { probe, readTags, type Probe } from './probe';
+import { writeTags, type WriteTagsInput } from './tags';
 
 /** A file of the current (or last) "Import now", listed on the library page. */
 export interface ImportRow {
@@ -44,8 +58,6 @@ export const jobs = {
 	hashQueue: 0
 };
 
-const keyOf = (s: string) => s.toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim();
-
 /** Kind and folder names of a library file: music/<Artist>/<Album>/file.mp3 */
 export function libraryContext(rel: string) {
 	const segs = rel.split('/');
@@ -53,15 +65,79 @@ export function libraryContext(rel: string) {
 	return { kind, folders: segs.slice(kind ? 1 : 0, -1), fileName: path.parse(rel).name };
 }
 
+/** Tags of the audio files in a folder (not below it), by path. Shared by the files of a pass. */
+export type FolderTags = Map<string, Promise<Map<string, Tags>>>;
+
+/** .Trash, @eaDir (Synology) */
+const isHidden = (name: string) => name.startsWith('.') || name.startsWith('@');
+
+function folderTags(dir: string, cache: FolderTags = new Map()) {
+	let tags = cache.get(dir);
+	if (!tags) {
+		tags = (async () => {
+			const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
+			const files = entries
+				.filter((e) => e.isFile() && !isHidden(e.name) && isAudio(e.name))
+				.map((e) => path.join(dir, e.name));
+			return new Map(await Promise.all(files.map(async (f) => [f, await readTags(f)] as const)));
+		})();
+		cache.set(dir, tags);
+	}
+	return tags;
+}
+
+/**
+ * Album artist for a song without album artist tag, from the other files of its album in
+ * the same folder (and `extra` files, e.g. already imported ones): keeps mix tapes together.
+ */
+export async function folderGroupArtist(
+	file: string,
+	kind: Kind,
+	tags: Tags,
+	opts: {
+		folders: string[];
+		clean: boolean;
+		cache?: FolderTags;
+		extra?: Iterable<[string, Tags]>;
+	}
+) {
+	if (kind !== 'music') return null;
+	if (cleanText(tags.albumArtist) || tags.compilation || !cleanText(tags.album)) return null;
+	// cleanup takes the album artist from the folders first
+	if (opts.clean && folderArtist(opts.folders)) return null;
+	const files = new Map(await folderTags(path.dirname(file), opts.cache));
+	for (const [f, t] of opts.extra ?? []) files.set(f, t);
+	files.set(file, tags);
+	return groupArtist(tags, [...files.values()]);
+}
+
+/**
+ * Writes tags into the file (if enabled) and stores the new size/mtime, so the file
+ * doesn't count as changed (that drops its lyrics).
+ */
+export async function persist(it: Item, tags: WriteTagsInput) {
+	const { writeTags: enabled } = await getSettings();
+	if (!enabled) return;
+	const file = itemFile(it);
+	if (await writeTags(file, tags)) {
+		const info = await stat(file);
+		await db
+			.update(item)
+			.set({ size: info.size, mtime: Math.round(info.mtimeMs) })
+			.where(eq(item.id, it.id));
+	}
+}
+
 /** Minimal tags without the cleanup rules. */
-function rawTags(p: Probe, kind: Kind, fileName: string): CleanedTags {
+function rawTags(p: Probe, kind: Kind, fileName: string, group: string | null): CleanedTags {
 	const unknown = kind === 'audiobook' ? UNKNOWN_AUTHOR : UNKNOWN_ARTIST;
 	const artistName = cleanText(p.tags.artist) ?? cleanText(p.tags.albumArtist) ?? unknown;
 	const title = cleanText(p.tags.title) ?? fileName;
 	return {
 		title,
 		artist: artistName,
-		albumArtist: cleanText(p.tags.albumArtist) ?? artistName,
+		albumArtist:
+			cleanText(p.tags.albumArtist) ?? (p.tags.compilation ? VARIOUS : null) ?? group ?? artistName,
 		album:
 			cleanText(p.tags.album) ??
 			(kind === 'audiobook' ? title : kind === 'music' ? UNKNOWN_ALBUM : null),
@@ -126,6 +202,10 @@ interface IndexOptions {
 	hash?: string;
 	/** hash of the file as it was imported, before tags were written into it */
 	importHash?: string;
+	/** folder tags of the current pass (scan), see `folderGroupArtist` */
+	folderTags?: FolderTags;
+	/** album artist from the files of the album, if the caller knows it (import) */
+	groupArtist?: string | null;
 }
 
 /** Adds or updates one library file in the db. */
@@ -139,11 +219,25 @@ export async function indexFile(abs: string, opts: IndexOptions = {}): Promise<I
 
 	const [existing] = await db.select().from(item).where(eq(item.path, rel));
 
-	let tags =
-		opts.tags ??
-		(settings.cleanMetadata
-			? cleanTags(p.tags, { kind, fileName: ctx.fileName, folders: ctx.folders })
-			: rawTags(p, kind, ctx.fileName));
+	let tags = opts.tags;
+	if (!tags) {
+		const group =
+			opts.groupArtist !== undefined
+				? opts.groupArtist
+				: await folderGroupArtist(abs, kind, p.tags, {
+						folders: ctx.folders,
+						clean: settings.cleanMetadata,
+						cache: opts.folderTags
+					});
+		tags = settings.cleanMetadata
+			? cleanTags(p.tags, {
+					kind,
+					fileName: ctx.fileName,
+					folders: ctx.folders,
+					groupArtist: group
+				})
+			: rawTags(p, kind, ctx.fileName, group);
+	}
 	if (existing?.edited) {
 		// hand edits that were not written into the file win over the file tags
 		tags = {
@@ -258,7 +352,7 @@ export async function* walkMedia(dir: string, skip: string[] = []): AsyncGenerat
 		return;
 	}
 	for (const e of entries) {
-		if (e.name.startsWith('.') || e.name.startsWith('@')) continue; // .Trash, @eaDir (Synology)
+		if (isHidden(e.name)) continue;
 		const full = path.join(dir, e.name);
 		if (e.isDirectory()) {
 			if (!skip.includes(full)) yield* walkMedia(full, skip);
@@ -293,17 +387,20 @@ export async function scanLibrary(opts: { full?: boolean } = {}) {
 		);
 		jobs.scanTotal = known.size;
 		const seen = new Set<string>();
+		const folderTags: FolderTags = new Map();
 		for await (const abs of walkMedia(libraryDir)) {
 			const rel = toLibraryPath(abs);
 			seen.add(rel);
 			jobs.scanned++;
 			jobs.scanTotal = Math.max(jobs.scanTotal, jobs.scanned);
+			// the walk goes folder by folder: other folders aren't needed again
+			for (const dir of folderTags.keys()) if (dir !== path.dirname(abs)) folderTags.delete(dir);
 			try {
 				const info = await stat(abs);
 				const k = known.get(rel);
 				if (!opts.full && k && k.size === info.size && k.mtime === Math.round(info.mtimeMs))
 					continue;
-				await indexFile(abs);
+				await indexFile(abs, { folderTags });
 			} catch (e) {
 				console.error(`[stream] failed to index ${rel}:`, (e as Error).message);
 			}

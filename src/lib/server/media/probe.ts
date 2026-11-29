@@ -1,4 +1,4 @@
-import { parseFile, selectCover } from 'music-metadata/node';
+import { parseFile, selectCover, type ICommonTagsResult } from 'music-metadata/node';
 import type { Chapter } from '../db/schema';
 import type { Tags } from './clean';
 import { ffprobe } from './ffmpeg';
@@ -18,6 +18,28 @@ export interface Probe {
 }
 
 const first = (v: unknown) => (Array.isArray(v) ? v[0] : v) as string | undefined;
+
+const toTags = (common: ICommonTagsResult): Tags => ({
+	title: common.title,
+	artist: common.artist ?? first(common.artists),
+	albumArtist: common.albumArtist,
+	album: common.album,
+	trackNo: common.trackNumber,
+	discNo: common.discNumber,
+	year: common.year ?? (common.date ? Number(common.date.slice(0, 4)) : undefined),
+	genre: first(common.genres),
+	compilation: common.compilation
+});
+
+/** Only the tags of an audio file (fast: no cover, no duration). Empty if unreadable. */
+export async function readTags(file: string): Promise<Tags> {
+	try {
+		const { common } = await parseFile(file, { duration: false, skipCovers: true });
+		return toTags(common);
+	} catch {
+		return {};
+	}
+}
 
 /** Reads technical info, tags, the embedded cover and chapters of a media file. */
 export async function probe(file: string): Promise<Probe> {
@@ -41,16 +63,7 @@ export async function probe(file: string): Promise<Probe> {
 		result.bitrate = format.bitrate ? Math.round(format.bitrate / 1000) : null;
 		result.sampleRate = format.sampleRate ?? null;
 		result.channels = format.numberOfChannels ?? null;
-		result.tags = {
-			title: common.title,
-			artist: common.artist ?? first(common.artists),
-			albumArtist: common.albumArtist,
-			album: common.album,
-			trackNo: common.trackNumber,
-			discNo: common.discNumber,
-			year: common.year ?? (common.date ? Number(common.date.slice(0, 4)) : undefined),
-			genre: first(common.genres)
-		};
+		result.tags = toTags(common);
 		const cover = selectCover(common.picture);
 		if (cover) result.picture = { data: cover.data, format: cover.format };
 		if (format.chapters?.length) {

@@ -13,6 +13,8 @@ export interface Tags {
 	discNo?: number | null;
 	year?: number | null;
 	genre?: string | null;
+	/** compilation flag (TCMP / cpil): a various artists album */
+	compilation?: boolean;
 }
 
 export interface FileContext {
@@ -21,6 +23,8 @@ export interface FileContext {
 	fileName: string;
 	/** names of the folders between the kind root and the file, outermost first */
 	folders: string[];
+	/** album artist from the other files of the album, see `groupArtist` */
+	groupArtist?: string | null;
 }
 
 export interface CleanedTags {
@@ -171,6 +175,66 @@ function normalizeGenre(genre: string | null | undefined) {
 	return g.length <= 3 ? g.toUpperCase() : fixCase(g.charAt(0).toUpperCase() + g.slice(1));
 }
 
+/** Disc number, album folder and artist folder from the folder names. */
+function folderParts(names: string[]) {
+	const folders = [...names];
+	let disc: number | null = null;
+	// ".../Album/CD2/file" → disc 2, album folder is the parent
+	const dm = folders.at(-1)?.match(DISC_FOLDER);
+	if (dm) {
+		disc = Number(dm[1]);
+		folders.pop();
+	}
+	const albumFolder = folders.length ? parseFolderName(folders.at(-1)!) : null;
+	const artistFolder = folders.length >= 2 ? cleanText(folders.at(-2)) : null;
+	const raw = albumFolder?.artist ?? artistFolder;
+	return { disc, albumFolder, folderArtist: normalizeArtist(raw ? fixCase(raw) : null) };
+}
+
+/** Artist named by the folders ("Artist/Album/file", "Artist - Album/file"), if any. */
+export const folderArtist = (folders: string[]) => folderParts(folders).folderArtist;
+
+/** Lookup key of a name: case, unicode form and spacing don't matter. */
+export const keyOf = (s: string) => s.toLowerCase().normalize('NFKC').replace(/\s+/g, ' ').trim();
+
+/** "Artist feat. Other" → "Artist" */
+const mainArtist = (artist: string) =>
+	artist.replace(/\s*[([]?\s*\b(?:feat|ft|featuring)\b\.?\s.*$/i, '').trim() || artist;
+
+/**
+ * Album artist of an album without album artist tags, from the tags of the files of the
+ * same album (`files`, the file itself included): Various Artists for a mix tape, else the
+ * artist of most tracks (so tracks "feat." someone stay on the album). Null if the album
+ * artist tags or the track artists already decide it.
+ */
+export function groupArtist(tags: Tags, files: Tags[]): string | null {
+	const albumOf = (t: Tags) => {
+		const a = tidy(t.album);
+		return a ? keyOf(a) : null;
+	};
+	const key = albumOf(tags);
+	if (!key) return null;
+	const same = files.filter((t) => albumOf(t) === key);
+	if (same.some((t) => t.compilation)) return VARIOUS;
+	if (same.length < 2 || same.some((t) => cleanText(t.albumArtist))) return null;
+	const counts = new Map<string, { name: string; n: number }>();
+	const full = new Set<string>();
+	let total = 0;
+	for (const t of same) {
+		const artist = normalizeArtist(tidy(t.artist));
+		if (!artist) continue;
+		total++;
+		full.add(keyOf(artist));
+		const name = mainArtist(artist);
+		const c = counts.get(keyOf(name)) ?? { name, n: 0 };
+		c.n++;
+		counts.set(keyOf(name), c);
+	}
+	if (full.size < 2) return null;
+	const top = [...counts.values()].reduce((a, b) => (b.n > a.n ? b : a));
+	return top.n * 2 > total ? top.name : VARIOUS;
+}
+
 /**
  * Cleans the tags of one file and fills missing values from its file and folder names.
  * Folder conventions: music/<Artist>/<Album>/file, audiobooks/<Author>/<Book>/file
@@ -178,17 +242,7 @@ function normalizeGenre(genre: string | null | undefined) {
  */
 export function cleanTags(tags: Tags, ctx: FileContext): CleanedTags {
 	const fromFile = parseFileName(ctx.fileName);
-	const folders = [...ctx.folders];
-	let disc: number | null = null;
-	// ".../Album/CD2/file" → disc 2, album folder is the parent
-	const last = folders.at(-1);
-	const dm = last?.match(DISC_FOLDER);
-	if (dm) {
-		disc = Number(dm[1]);
-		folders.pop();
-	}
-	const albumFolder = folders.length ? parseFolderName(folders.at(-1)!) : null;
-	const artistFolder = folders.length >= 2 ? cleanText(folders.at(-2)) : null;
+	const { disc, albumFolder, folderArtist } = folderParts(ctx.folders);
 
 	let title = tidy(tags.title);
 	let trackNo = tags.trackNo || null;
@@ -216,10 +270,8 @@ export function cleanTags(tags: Tags, ctx: FileContext): CleanedTags {
 	let album = tidy(tags.album);
 	let year = validYear(tags.year);
 
-	const rawFolderArtist = albumFolder?.artist ?? artistFolder;
-	const folderArtist = normalizeArtist(rawFolderArtist ? fixCase(rawFolderArtist) : null);
 	artist ??= albumArtist ?? (fromFile.artist ? fixCase(fromFile.artist) : null) ?? folderArtist;
-	albumArtist ??= folderArtist && folderArtist !== VARIOUS ? folderArtist : artist;
+	albumArtist ??= (tags.compilation ? VARIOUS : null) ?? folderArtist ?? ctx.groupArtist ?? artist;
 	album ??= albumFolder?.album ? fixCase(albumFolder.album) : null;
 	year ??= albumFolder?.year ?? null;
 

@@ -1,9 +1,9 @@
 import { copyFile, mkdir, readdir, readFile, rename, rmdir, stat, unlink } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { and, desc, eq, lt } from 'drizzle-orm';
+import { and, desc, eq, inArray, lt } from 'drizzle-orm';
 import { db } from '../db';
-import { album, importLog, KINDS, type Kind } from '../db/schema';
+import { album, importLog, item, KINDS, type Kind } from '../db/schema';
 import {
 	DUPLICATES_DIR,
 	FAILED_DIR,
@@ -13,16 +13,21 @@ import {
 	toLibraryPath
 } from '../paths';
 import { getSettings } from '../settings';
-import { cleanTags, safeSegment, type CleanedTags, UNKNOWN_ALBUM } from './clean';
+import { cleanTags, safeSegment, type CleanedTags, type Tags, UNKNOWN_ALBUM } from './clean';
 import { findFolderCover, getCoverData, saveCover } from './covers';
 import { findByHash, hashFile } from './hash';
 import { ext, guessKind, isImage, isMedia, KIND_DIRS, kindFromDir } from '../../media-formats';
 import {
 	albumKey,
+	folderGroupArtist,
+	type FolderTags,
 	indexFile,
 	type ImportRow,
+	itemFile,
 	jobs,
+	persist,
 	queueMissingCovers,
+	removeOrphans,
 	walkMedia
 } from './library';
 import { probe } from './probe';
@@ -41,6 +46,17 @@ let running: Promise<void> | null = null;
 /** kinds requested while a pass was running, imported right after it */
 let again: Set<Kind> | null = null;
 const ALL_KINDS: ReadonlySet<Kind> = new Set(KINDS);
+
+/** A song imported from a folder that may still get more files (uploads come one by one). */
+interface Imported {
+	itemId: string;
+	fileName: string;
+	/** tags as read from the file */
+	raw: Tags;
+	tags: CleanedTags;
+}
+/** songs imported per source folder, until the folder is done */
+const imported = new Map<string, Map<string, Imported>>();
 
 export function markReady(file: string) {
 	ready.add(file);
@@ -153,6 +169,7 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 	}
 	const dirs = new Set(releasedDirs);
 	releasedDirs.clear();
+	const folderTags: FolderTags = new Map();
 
 	if (due.length) {
 		// albums in order, tracks in order
@@ -170,7 +187,7 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 				if (row) row.status = 'active';
 				dirs.add(path.dirname(file));
 				const upload = ready.has(file);
-				const result = await importFile(file, upload ? ALL_KINDS : kinds);
+				const result = await importFile(file, upload ? ALL_KINDS : kinds, folderTags);
 				if (result) ready.delete(file);
 				if (!row) continue;
 				if (result)
@@ -188,6 +205,7 @@ async function importPass(kinds: ReadonlySet<Kind>) {
 		}
 	}
 	for (const dir of dirs) await cleanupDir(dir);
+	for (const dir of imported.keys()) if (!isHeld(dir)) imported.delete(dir);
 	if (!due.length) return;
 	await trimLog();
 	void queueMissingCovers();
@@ -272,7 +290,8 @@ export interface ImportResult {
  */
 export async function importFile(
 	file: string,
-	kinds: ReadonlySet<Kind> = new Set(KINDS)
+	kinds: ReadonlySet<Kind> = new Set(KINDS),
+	folderTags?: FolderTags
 ): Promise<ImportResult | null> {
 	const rel = toImportPath(file);
 	const segs = rel.split('/');
@@ -284,8 +303,17 @@ export async function importFile(
 		const p = await probe(file);
 		const kind = dirKind ?? guessKind(file, p.tags.genre, p.duration);
 		if (!kinds.has(kind)) return null;
+		// mix tapes: the other songs of the album in the folder, also the ones imported before
+		const sourceDir = path.dirname(file);
+		const earlier = imported.get(sourceDir);
+		const groupArtist = await folderGroupArtist(file, kind, p.tags, {
+			folders,
+			clean: true,
+			cache: folderTags,
+			extra: earlierRaw(earlier)
+		});
 		// always cleaned for the target path; only written/stored with cleanMetadata on
-		const tags = cleanTags(p.tags, { kind, fileName, folders });
+		const tags = cleanTags(p.tags, { kind, fileName, folders, groupArtist });
 
 		// same content already in the library (also as it was before tags were written into it)
 		// (the target check covers library files not hashed yet)
@@ -305,7 +333,6 @@ export async function importFile(
 		target = await uniquePath(target);
 
 		// cover: embedded, else image next to the file, else the album's existing cover
-		const sourceDir = path.dirname(file);
 		let cover: Uint8Array | null = null;
 		let folderCover: string | null = null;
 		if (!p.picture && kind !== 'video') {
@@ -333,13 +360,7 @@ export async function importFile(
 			await writeTags(target, { ...tags, cover });
 		}
 		// keep the folder image with the album, for other players
-		if (folderCover) {
-			const dest = path.join(
-				path.dirname(target),
-				`cover${path.extname(folderCover).toLowerCase()}`
-			);
-			if (!existsSync(dest)) await copyFile(folderCover, dest).catch(() => undefined);
-		}
+		if (folderCover) await keepFolderCover(folderCover, path.dirname(target));
 
 		const rewritten = settings.writeTags && settings.cleanMetadata;
 		const indexed = await indexFile(target, {
@@ -349,9 +370,15 @@ export async function importFile(
 			probe: rewritten && cover ? { ...p, picture: { data: cover, format: 'image/jpeg' } } : p,
 			// unchanged unless tags were written
 			hash: rewritten ? undefined : hash,
-			importHash: rewritten ? hash : undefined
+			importHash: rewritten ? hash : undefined,
+			groupArtist
 		});
 		await log(rel, 'imported', toLibraryPath(target), indexed.id);
+		if (kind === 'music') {
+			if (groupArtist && earlier) await regroup(earlier.values(), tags);
+			const entry = { itemId: indexed.id, fileName, raw: p.tags, tags };
+			imported.set(sourceDir, (earlier ?? new Map()).set(file, entry));
+		}
 		return { status: 'imported', message: toLibraryPath(target) };
 	} catch (e) {
 		const message = (e as Error).message;
@@ -367,14 +394,69 @@ export async function importFile(
 	}
 }
 
+function* earlierRaw(earlier: Map<string, Imported> | undefined): Generator<[string, Tags]> {
+	for (const [f, e] of earlier ?? []) yield [f, e.raw];
+}
+
+/** Copies a folder image next to the album as cover.<ext>, unless there is one. */
+async function keepFolderCover(image: string, dir: string) {
+	const dest = path.join(dir, `cover${path.extname(image).toLowerCase()}`);
+	if (!existsSync(dest)) await copyFile(image, dest).catch(() => undefined);
+}
+
+/**
+ * Moves songs imported before into the album of `tags`, once a later song of the folder
+ * showed that the album has another album artist (a mix tape: Various Artists).
+ */
+async function regroup(entries: Iterable<Imported>, tags: CleanedTags) {
+	const settings = await getSettings();
+	const stale = [...entries].filter(
+		(e) => e.tags.album === tags.album && e.tags.albumArtist !== tags.albumArtist
+	);
+	if (!stale.length) return;
+	const rows = await db
+		.select()
+		.from(item)
+		.where(
+			inArray(
+				item.id,
+				stale.map((e) => e.itemId)
+			)
+		);
+	const byId = new Map(rows.map((it) => [it.id, it]));
+	const moved = new Map<string, string>(); // old folder → new folder
+	for (const e of stale) {
+		const it = byId.get(e.itemId);
+		if (!it || it.edited) continue;
+		e.tags = { ...e.tags, albumArtist: tags.albumArtist };
+		const from = itemFile(it);
+		const to = await uniquePath(destination('music', e.tags, e.fileName, ext(from)));
+		await moveFile(from, to);
+		moved.set(path.dirname(from), path.dirname(to));
+		const row = { ...it, path: toLibraryPath(to) };
+		await db.update(item).set({ path: row.path }).where(eq(item.id, it.id));
+		if (settings.cleanMetadata) await persist(row, { albumArtist: e.tags.albumArtist });
+		await indexFile(to, {
+			kind: 'music',
+			tags: settings.cleanMetadata ? e.tags : undefined,
+			groupArtist: tags.albumArtist
+		});
+	}
+	if (!moved.size) return;
+	for (const [from, to] of moved) {
+		// the folder cover goes along
+		const cover = await findFolderCover(from);
+		if (cover) await keepFolderCover(cover, to);
+		await cleanupDir(from, libraryDir);
+	}
+	await removeOrphans();
+}
+
 /** Removes folders that only have images/text files left, up to the kind folder. */
-async function cleanupDir(dir: string) {
-	const stop = new Set([
-		importDir,
-		...Object.values(KIND_DIRS).map((d) => path.join(importDir, d))
-	]);
+async function cleanupDir(dir: string, root = importDir) {
+	const stop = new Set([root, ...Object.values(KIND_DIRS).map((d) => path.join(root, d))]);
 	let current = dir;
-	while (current.startsWith(importDir + path.sep) && !stop.has(current)) {
+	while (current.startsWith(root + path.sep) && !stop.has(current)) {
 		if (isHeld(current)) return;
 		const entries = await readdir(current).catch(() => null);
 		if (!entries) return;

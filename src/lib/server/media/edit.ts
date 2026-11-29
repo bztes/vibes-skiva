@@ -4,15 +4,17 @@ import { and, eq, ne } from 'drizzle-orm';
 import { db } from '../db';
 import { album, item, type Item } from '../db/schema';
 import { fromLibraryPath, toLibraryPath } from '../paths';
-import { getSettings } from '../settings';
 import { cleanTags, safeSegment } from './clean';
 import { getCoverData, saveCover } from './covers';
 import { uniquePath } from './importer';
 import {
 	albumKey,
+	folderGroupArtist,
+	type FolderTags,
 	indexFile,
 	itemFile,
 	jobs,
+	persist,
 	libraryContext,
 	removeOrphans,
 	upsertArtist
@@ -20,21 +22,6 @@ import {
 import { storeLyrics } from './lyrics';
 import { normalizeLyrics } from '../../lyrics';
 import { probe } from './probe';
-import { writeTags, type WriteTagsInput } from './tags';
-
-/** Writes tags into the file (if enabled) and stores the new size/mtime. */
-async function persist(it: Item, tags: WriteTagsInput) {
-	const { writeTags: enabled } = await getSettings();
-	if (!enabled) return;
-	const file = itemFile(it);
-	if (await writeTags(file, tags)) {
-		const info = await stat(file);
-		await db
-			.update(item)
-			.set({ size: info.size, mtime: Math.round(info.mtimeMs) })
-			.where(eq(item.id, it.id));
-	}
-}
 
 export interface AlbumPatch {
 	title: string;
@@ -181,12 +168,23 @@ export async function setItemCover(id: string, data: Uint8Array) {
 export async function cleanAlbum(id: string) {
 	const items = await db.select().from(item).where(eq(item.albumId, id));
 	await db.update(album).set({ edited: false }).where(eq(album.id, id));
+	const cache: FolderTags = new Map();
 	for (const it of items) {
 		const file = itemFile(it);
 		await db.update(item).set({ edited: false }).where(eq(item.id, it.id));
 		const p = await probe(file);
 		const ctx = libraryContext(it.path);
-		const tags = cleanTags(p.tags, { kind: it.kind, fileName: ctx.fileName, folders: ctx.folders });
+		const groupArtist = await folderGroupArtist(file, it.kind, p.tags, {
+			folders: ctx.folders,
+			clean: true,
+			cache
+		});
+		const tags = cleanTags(p.tags, {
+			kind: it.kind,
+			fileName: ctx.fileName,
+			folders: ctx.folders,
+			groupArtist
+		});
 		await persist(it, tags);
 		await indexFile(file, { kind: it.kind, tags, probe: p });
 	}
