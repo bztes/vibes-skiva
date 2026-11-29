@@ -1,5 +1,13 @@
 # @bztes/vibes-stream
 
+## 0.4.1
+
+### Patch Changes
+
+- [`ab3cacc`](https://github.com/bztes/vibes-stream/commit/ab3cacc2fc69d1e5dd22260dabf092919c08e74b) Thanks [@bztes](https://github.com/bztes)! - Albums with different artists (mix tapes) stay one album
+
+- [`2573ce9`](https://github.com/bztes/vibes-stream/commit/2573ce9c2d4cb5cb2076d3e35e87ee9c15272ff6) Thanks [@bztes](https://github.com/bztes)! - Artist name in the player links to the artist
+
 ## 0.4.0
 
 ### Minor Changes
