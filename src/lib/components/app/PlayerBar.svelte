@@ -36,6 +36,9 @@
 	const isBook = $derived(player.isBook);
 	const chapter = $derived(player.chapter);
 	const albumLink = $derived(t?.albumId ? albumHref(t.kind, t.albumId) : null);
+	const artistLink = $derived(
+		t?.artistId && t.kind === 'music' && !chapter ? `/music/artist/${t.artistId}` : null
+	);
 	const VolumeIcon = $derived(
 		player.muted || player.volume === 0 ? VolumeX : player.volume < 0.5 ? Volume1 : Volume2
 	);
@@ -275,7 +278,11 @@
 			<div class="min-w-0">
 				<a href={albumLink} class="block truncate text-sm font-medium hover:underline">{t.title}</a>
 				<p class="truncate text-xs text-muted">
-					{chapter?.title ?? t.artistName ?? t.albumName ?? ''}
+					{#if artistLink}
+						<a href={artistLink} class="hover:text-fg hover:underline">{t.artistName}</a>
+					{:else}
+						{chapter?.title ?? t.artistName ?? t.albumName ?? ''}
+					{/if}
 				</p>
 			</div>
 			<LikeButton id={t.id} class="shrink-0" />
@@ -363,7 +370,15 @@
 			<div class="flex items-center gap-3">
 				<div class="min-w-0 flex-1">
 					<p class="truncate text-xl font-bold">{t.title}</p>
-					<p class="truncate text-muted">{chapter?.title ?? t.artistName ?? ''}</p>
+					<p class="truncate text-muted">
+						{#if artistLink}
+							<a href={artistLink} class="hover:underline" onclick={() => (expanded = false)}>
+								{t.artistName}
+							</a>
+						{:else}
+							{chapter?.title ?? t.artistName ?? ''}
+						{/if}
+					</p>
 				</div>
 				<LikeButton id={t.id} />
 			</div>
