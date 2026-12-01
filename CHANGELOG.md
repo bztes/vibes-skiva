@@ -1,5 +1,11 @@
 # @bztes/vibes-skiva
 
+## 0.5.0
+
+### Minor Changes
+
+- [`9ad56bc`](https://github.com/bztes/vibes-skiva/commit/9ad56bcd1f1039acac902d456acfc258eb724c67) Thanks [@bztes](https://github.com/bztes)! - Rename to Skiva
+
 ## 0.4.1
 
 ### Patch Changes
