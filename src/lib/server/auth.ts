@@ -9,7 +9,7 @@ import { getSettings } from './settings';
 
 const scrypt = promisify(_scrypt) as (pw: string, salt: Buffer, len: number) => Promise<Buffer>;
 
-export const SESSION_COOKIE = 'stream_session';
+export const SESSION_COOKIE = 'skiva_session';
 const SESSION_TTL = 60 * 864e5;
 
 export interface SessionUser {

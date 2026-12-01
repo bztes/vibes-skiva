@@ -10,7 +10,7 @@
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
-	<title>Stream</title>
+	<title>Skiva</title>
 </svelte:head>
 
 {@render children()}

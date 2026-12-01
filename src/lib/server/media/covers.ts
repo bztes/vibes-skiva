@@ -51,7 +51,7 @@ async function encodeCover(data: Uint8Array): Promise<string | null> {
 		}
 		return hash;
 	} catch (e) {
-		console.warn('[stream] invalid cover image:', (e as Error).message);
+		console.warn('invalid cover image:', (e as Error).message);
 		return null;
 	}
 }

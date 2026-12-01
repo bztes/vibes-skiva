@@ -65,7 +65,7 @@
 	}
 </script>
 
-<svelte:head><title>{book.title} · Stream</title></svelte:head>
+<svelte:head><title>{book.title} · Skiva</title></svelte:head>
 
 <Hero cover={book.cover} kind="audiobook" label="Audiobook" title={book.title}>
 	{#snippet meta()}

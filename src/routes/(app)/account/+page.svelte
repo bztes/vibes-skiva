@@ -55,7 +55,7 @@
 	});
 </script>
 
-<svelte:head><title>Account · Stream</title></svelte:head>
+<svelte:head><title>Account · Skiva</title></svelte:head>
 
 <div class="mx-auto grid max-w-3xl gap-6 px-4 pt-8 pb-12 md:px-6">
 	<div class="flex items-center gap-4">

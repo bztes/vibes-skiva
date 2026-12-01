@@ -33,7 +33,7 @@ export async function writeTags(file: string, tags: WriteTagsInput) {
 		return true;
 	} catch (e) {
 		if (e instanceof UnsupportedFormatError) return false;
-		console.warn(`[stream] could not write tags of ${file}:`, (e as Error).message);
+		console.warn(`could not write tags of ${file}:`, (e as Error).message);
 		return false;
 	}
 }

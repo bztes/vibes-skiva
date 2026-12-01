@@ -101,7 +101,7 @@
 	}
 </script>
 
-<svelte:head><title>Library · Stream</title></svelte:head>
+<svelte:head><title>Library · Skiva</title></svelte:head>
 
 <div class="mx-auto grid max-w-5xl grid-cols-1 gap-6 px-4 pt-8 pb-12 md:px-6">
 	<div class="flex flex-wrap items-end justify-between gap-4">

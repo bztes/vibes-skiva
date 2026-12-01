@@ -76,7 +76,7 @@ export function respond(
 	const base = {
 		status,
 		version: API_VERSION,
-		type: 'vibes-stream',
+		type: 'vibes-skiva',
 		serverVersion: __APP_VERSION__,
 		openSubsonic: true
 	};

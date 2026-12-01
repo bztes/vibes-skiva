@@ -14,7 +14,7 @@
 	);
 </script>
 
-<svelte:head><title>Audiobooks · Stream</title></svelte:head>
+<svelte:head><title>Audiobooks · Skiva</title></svelte:head>
 
 <div class="px-3.5 pt-8 pb-12 md:px-5">
 	<h1 class="px-2.5 text-3xl font-black tracking-tight">Audiobooks</h1>

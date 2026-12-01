@@ -40,7 +40,7 @@
 	);
 </script>
 
-<svelte:head><title>Search · Stream</title></svelte:head>
+<svelte:head><title>Search · Skiva</title></svelte:head>
 
 <div class="px-3.5 pt-6 pb-12 md:px-5">
 	<div class="sticky top-0 z-10 -mx-3.5 bg-surface/90 px-6 py-3 backdrop-blur md:-mx-5 md:px-7">

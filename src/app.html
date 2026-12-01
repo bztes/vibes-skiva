@@ -10,7 +10,7 @@
 				// light / dark, or follow the system when nothing is stored (see lib/theme.svelte.ts)
 				let t = null;
 				try {
-					t = localStorage.getItem('stream-theme');
+					t = localStorage.getItem('skiva-theme');
 				} catch {}
 				const dark = t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
 				document.documentElement.classList.toggle('dark', dark);

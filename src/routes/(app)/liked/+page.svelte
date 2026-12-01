@@ -17,7 +17,7 @@
 	const tracks = $derived(data.tracks.filter((t) => liked.has(t.id)));
 </script>
 
-<svelte:head><title>Liked · Stream</title></svelte:head>
+<svelte:head><title>Liked · Skiva</title></svelte:head>
 
 <Hero cover={null} label="Collection" title="Liked">
 	{#snippet art()}

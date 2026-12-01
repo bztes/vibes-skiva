@@ -80,8 +80,7 @@ export async function probe(file: string): Promise<Probe> {
 		}
 	} catch (e) {
 		// unreadable tags are not fatal: the file name is used instead
-		if (!isVideo(file))
-			console.warn(`[stream] could not read tags of ${file}:`, (e as Error).message);
+		if (!isVideo(file)) console.warn(`could not read tags of ${file}:`, (e as Error).message);
 	}
 
 	// ffprobe knows video files (and odd audio formats) better

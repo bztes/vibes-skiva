@@ -80,7 +80,7 @@
 	});
 </script>
 
-<svelte:head><title>Settings · Stream</title></svelte:head>
+<svelte:head><title>Settings · Skiva</title></svelte:head>
 
 <div class="mx-auto grid max-w-3xl gap-6 px-4 pt-8 pb-12 md:px-6">
 	<h1 class="text-3xl font-black tracking-tight">Settings</h1>
@@ -180,7 +180,7 @@
 		</div>
 	</Card>
 
-	<p class="text-center text-xs text-muted">vibes-stream {__APP_VERSION__}</p>
+	<p class="text-center text-xs text-muted">vibes-skiva {__APP_VERSION__}</p>
 </div>
 
 <Dialog bind:open={adding} title="Add user" size="sm">

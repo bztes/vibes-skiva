@@ -1,6 +1,6 @@
 /** Requests to online services (covers, lyrics). */
 
-export const USER_AGENT = `vibes-stream/${__APP_VERSION__} (https://github.com/bztes/vibes-stream)`;
+export const USER_AGENT = `vibes-skiva/${__APP_VERSION__} (https://github.com/bztes/vibes-skiva)`;
 
 /** Parsed JSON; null: 404, undefined: other error or not reachable */
 export async function getJson<T>(url: string): Promise<T | null | undefined> {

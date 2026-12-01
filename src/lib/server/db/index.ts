@@ -1,4 +1,4 @@
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import path from 'node:path';
 import { drizzle } from 'drizzle-orm/libsql';
 import { migrate } from 'drizzle-orm/libsql/migrator';
@@ -9,7 +9,17 @@ import { DATA_DIR } from '$app/env/private';
 export const dataDir = path.resolve(DATA_DIR);
 mkdirSync(dataDir, { recursive: true });
 
-const client = createClient({ url: `file:${path.join(dataDir, 'stream.db')}` });
+const dbFile = path.join(dataDir, 'app.db');
+
+// databases from before the rename were called stream.db
+const legacyFile = path.join(dataDir, 'stream.db');
+if (!existsSync(dbFile) && existsSync(legacyFile)) {
+	for (const suffix of ['', '-wal', '-shm']) {
+		if (existsSync(legacyFile + suffix)) renameSync(legacyFile + suffix, dbFile + suffix);
+	}
+}
+
+const client = createClient({ url: `file:${dbFile}` });
 
 export const db = drizzle(client, { schema });
 

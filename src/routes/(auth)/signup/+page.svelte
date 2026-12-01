@@ -7,7 +7,7 @@
 	const state = $derived(await getSignupState());
 </script>
 
-<svelte:head><title>Sign up · Stream</title></svelte:head>
+<svelte:head><title>Sign up · Skiva</title></svelte:head>
 
 {#if state.first}
 	<h1 class="text-xl font-bold">Set up your server</h1>

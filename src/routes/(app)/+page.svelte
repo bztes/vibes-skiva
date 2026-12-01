@@ -33,7 +33,7 @@
 	}
 </script>
 
-<svelte:head><title>Home · Stream</title></svelte:head>
+<svelte:head><title>Home · Skiva</title></svelte:head>
 
 <div class="bg-linear-to-b from-primary/15 to-transparent to-60% px-3.5 pt-8 pb-12 md:px-5">
 	<h1 class="mb-8 px-2.5 text-3xl font-black tracking-tight">{greeting}</h1>

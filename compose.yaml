@@ -1,8 +1,8 @@
 # Settings go into a .env file next to this file, see .env.example.
 
 services:
-  stream:
-    image: ghcr.io/bztes/vibes-stream:latest
+  skiva:
+    image: ghcr.io/bztes/vibes-skiva:latest
     restart: unless-stopped
     # Files in the library belong to this user (create the folders before the first start)
     user: '${PUID:-1000}:${PGID:-1000}'

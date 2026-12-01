@@ -402,7 +402,7 @@ export async function scanLibrary(opts: { full?: boolean } = {}) {
 					continue;
 				await indexFile(abs, { folderTags });
 			} catch (e) {
-				console.error(`[stream] failed to index ${rel}:`, (e as Error).message);
+				console.error(`failed to index ${rel}:`, (e as Error).message);
 			}
 		}
 		const gone = [...known.values()].filter((k) => !seen.has(k.path)).map((k) => k.id);
@@ -470,7 +470,7 @@ export async function queueMissingHashes() {
 				// fails (foreign key) if the item was removed meanwhile
 				await addHash(it.id, await hashFile(itemFile(it)));
 			} catch (e) {
-				console.error(`[stream] hashing ${it.path} failed:`, (e as Error).message);
+				console.error(`hashing ${it.path} failed:`, (e as Error).message);
 			}
 			jobs.hashQueue--;
 		}

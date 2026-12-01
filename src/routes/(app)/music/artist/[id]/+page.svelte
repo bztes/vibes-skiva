@@ -19,7 +19,7 @@
 	}
 </script>
 
-<svelte:head><title>{data.artist.name} · Stream</title></svelte:head>
+<svelte:head><title>{data.artist.name} · Skiva</title></svelte:head>
 
 <Hero {cover} kind="artist" label="Artist" title={data.artist.name}>
 	{#snippet meta()}<span>{plural(data.albums.length, 'album')}</span>{/snippet}

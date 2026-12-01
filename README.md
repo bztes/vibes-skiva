@@ -1,4 +1,4 @@
-# Stream
+# Skiva
 
 A small, vibe-coded media server for music, audiobooks and videos, somewhere between Navidrome and Audiobookshelf, with a minimal web player.
 
@@ -13,9 +13,9 @@ A small, vibe-coded media server for music, audiobooks and videos, somewhere bet
 ## Setup
 
 ```sh
-mkdir stream && cd stream
-curl -fsSLO https://raw.githubusercontent.com/bztes/vibes-stream/main/compose.yaml
-curl -fsSL https://raw.githubusercontent.com/bztes/vibes-stream/main/.env.example -o .env
+mkdir skiva && cd skiva
+curl -fsSLO https://raw.githubusercontent.com/bztes/vibes-skiva/main/compose.yaml
+curl -fsSL https://raw.githubusercontent.com/bztes/vibes-skiva/main/.env.example -o .env
 # adjust .env (folders, ORIGIN, PUID/PGID)
 mkdir -p data library import
 docker compose up -d

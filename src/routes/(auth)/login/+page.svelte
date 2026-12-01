@@ -7,7 +7,7 @@
 	const state = $derived(await getSignupState());
 </script>
 
-<svelte:head><title>Log in · Stream</title></svelte:head>
+<svelte:head><title>Log in · Skiva</title></svelte:head>
 
 <h1 class="text-xl font-bold">Welcome back</h1>
 <p class="mt-1 mb-6 text-sm text-muted">Log in to listen and watch.</p>

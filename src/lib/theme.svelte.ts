@@ -3,7 +3,7 @@ import { browser } from '$app/env';
 export type ThemeChoice = 'system' | 'light' | 'dark';
 
 /** Same key and logic as the inline script in app.html, which applies it before the first paint. */
-const STORAGE_KEY = 'stream-theme';
+const STORAGE_KEY = 'skiva-theme';
 const THEME_COLOR = { light: '#f4f4f5', dark: '#0f0f10' };
 
 class Theme {

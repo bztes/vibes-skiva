@@ -4,7 +4,7 @@ import type { Track } from './types';
 
 export type Repeat = 'off' | 'all' | 'one';
 
-const STORAGE_KEY = 'stream-player';
+const STORAGE_KEY = 'skiva-player';
 
 /**
  * Global audio player: queue, playback state and the <audio> element

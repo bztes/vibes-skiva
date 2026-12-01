@@ -9,7 +9,7 @@
 	const data = $derived(await getVideos());
 </script>
 
-<svelte:head><title>Videos · Stream</title></svelte:head>
+<svelte:head><title>Videos · Skiva</title></svelte:head>
 
 <div class="px-3.5 pt-8 pb-12 md:px-5">
 	<h1 class="mb-4 px-2.5 text-3xl font-black tracking-tight">Videos</h1>

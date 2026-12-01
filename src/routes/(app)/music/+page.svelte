@@ -50,7 +50,7 @@
 	};
 </script>
 
-<svelte:head><title>Music · Stream</title></svelte:head>
+<svelte:head><title>Music · Skiva</title></svelte:head>
 
 <div class="px-3.5 pt-8 pb-12 md:px-5">
 	<div class="flex flex-wrap items-center justify-between gap-4 px-2.5">

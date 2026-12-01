@@ -127,7 +127,7 @@ function schedule(kinds: readonly Kind[]) {
 		return;
 	}
 	running = importPass(new Set(kinds))
-		.catch((e) => console.error('[stream] import failed', e))
+		.catch((e) => console.error('import failed', e))
 		.finally(() => {
 			running = null;
 			if (again) {
@@ -382,7 +382,7 @@ export async function importFile(
 		return { status: 'imported', message: toLibraryPath(target) };
 	} catch (e) {
 		const message = (e as Error).message;
-		console.error(`[stream] import of ${rel} failed:`, message);
+		console.error(`import of ${rel} failed:`, message);
 		try {
 			if (existsSync(file))
 				await moveFile(file, await uniquePath(path.join(importDir, FAILED_DIR, rel)));

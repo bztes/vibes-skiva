@@ -53,7 +53,7 @@ export const getImportLog = query(async () => {
 export const startScan = command(v.optional(v.boolean()), async (full) => {
 	requireAdmin();
 	if (jobs.scanning) error(409, 'A scan is already running');
-	void scanLibrary({ full: !!full }).catch((e) => console.error('[stream] scan failed', e));
+	void scanLibrary({ full: !!full }).catch((e) => console.error('scan failed', e));
 });
 
 export const runImport = command(v.optional(v.array(v.picklist(KINDS))), async (kinds) => {

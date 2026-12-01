@@ -53,7 +53,7 @@
 	}
 </script>
 
-<svelte:head><title>{t.title} · Stream</title></svelte:head>
+<svelte:head><title>{t.title} · Skiva</title></svelte:head>
 
 <div class="px-4 pt-4 pb-12 md:px-6">
 	<a

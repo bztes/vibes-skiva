@@ -44,7 +44,7 @@
 	}
 </script>
 
-<svelte:head><title>{album.title} · Stream</title></svelte:head>
+<svelte:head><title>{album.title} · Skiva</title></svelte:head>
 
 <Hero cover={album.cover} label="Album" title={album.title}>
 	{#snippet meta()}

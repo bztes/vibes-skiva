@@ -79,7 +79,7 @@
 		);
 </script>
 
-<svelte:head><title>{data.playlist.name} · Stream</title></svelte:head>
+<svelte:head><title>{data.playlist.name} · Skiva</title></svelte:head>
 
 <Hero cover={covers[0] ?? null} kind="playlist" label="Playlist" title={data.playlist.name}>
 	{#snippet art()}

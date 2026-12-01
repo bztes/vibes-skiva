@@ -10,7 +10,7 @@ export const init: ServerInit = async () => {
 	if (building) return;
 	await ensureDb();
 	ensureDirs();
-	void scanLibrary().catch((e) => console.error('[stream] initial scan failed', e));
+	void scanLibrary().catch((e) => console.error('initial scan failed', e));
 };
 
 /** Routes that do their own authentication (or none). */

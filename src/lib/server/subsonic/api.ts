@@ -800,7 +800,7 @@ export async function handleSubsonic(request: Request, url: URL, method: string)
 		// SvelteKit errors (e.g. file missing)
 		const status = (e as { status?: number }).status;
 		if (status === 404) return respondError(format, ERR.notFound());
-		console.error(`[stream] subsonic ${name} failed`, e);
+		console.error(`subsonic ${name} failed`, e);
 		return respondError(format, ERR.generic((e as Error).message));
 	}
 }

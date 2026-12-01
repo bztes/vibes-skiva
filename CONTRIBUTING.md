@@ -34,14 +34,14 @@ pnpm lint                          # prettier + eslint
 pnpm test                          # unit tests (metadata cleanup rules)
 pnpm db:generate                   # after changing src/lib/server/db/schema.ts
 pnpm changeset                     # describe your change for the changelog
-docker build -t vibes-stream .     # the production image
+docker build -t vibes-skiva .     # the production image
 ```
 
 Migrations in `drizzle/` are applied on start.
 
 ## Releases
 
-Every change that users notice gets a changeset (`pnpm changeset`). On `main`, the [release workflow](.github/workflows/release.yml) opens a "chore: release" PR; merging it tags the version and pushes the image to `ghcr.io/bztes/vibes-stream` for amd64 and arm64.
+Every change that users notice gets a changeset (`pnpm changeset`). On `main`, the [release workflow](.github/workflows/release.yml) opens a "chore: release" PR; merging it tags the version and pushes the image to `ghcr.io/bztes/vibes-skiva` for amd64 and arm64.
 
 ## Code map
 
